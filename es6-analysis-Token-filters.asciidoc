@@ -1,0 +1,153 @@
+Token filters accept a stream of tokens from a tokenizer and can modify tokens (eg lowercasing), delete tokens (eg remove stopwords) or add tokens (eg synonyms).
+Elasticsearch has a number of built in token filters which can be used to build custom analyzers.
+
+
+
+Standard Token Filter : 
+A token filter of type standard that normalizes tokens extracted with the Standard Tokenizer.The standard token filter currently does nothing. It remains as a placeholder in case some filtering function needs to be added in a future version.
+[6.5.0] Deprecated in 6.5.0. This filter is deprecated and will be removed in the next major version. 
+
+
+
+
+
+
+ASCII Folding Token Filter : 类型为asciifolding的词条过滤器，用于将不在前127个ASCII字符（“基本拉丁语”Unicode块）中的字母，数字和符号Unicode字符转换为ASCII等效字符.Accepts preserve_original setting which defaults to false but if true will keep the original token as well as emit the folded token. For example:
+PUT /asciifold_example
+{
+    "settings" : {
+        "analysis" : {
+            "analyzer" : {
+                "default" : {
+                    "tokenizer" : "standard",
+                    "filter" : ["my_ascii_folding"]
+                }
+            },
+            "filter" : {
+                "my_ascii_folding" : {
+                    "type" : "asciifolding",类型为asciifolding的词条过滤器
+                    "preserve_original" : true
+                }
+            }
+        }
+    }
+}
+
+
+
+
+Length Token Filter ：A token filter of type length that removes words that are too long or too short for the stream.
+支持以下两个配置：
+min ：The minimum number. Defaults to 0
+max ：The maximum number. Defaults to Integer.MAX_VALUE, which is 2^31-1 or 2147483647
+
+
+
+
+
+
+
+
+
+
+
+Lowercase Token Filter ：A token filter of type lowercase that normalizes token text to lower case.
+Lowercase token filter supports Greek, Irish, and Turkish lowercase token filters through the language parameter. Below is a usage example in a custom analyzer
+PUT /lowercase_example
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "standard_lowercase_example": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase"]
+        },
+        "greek_lowercase_example": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["greek_lowercase"]
+        }
+      },
+      "filter": {
+        "greek_lowercase": {
+          "type": "lowercase",
+          "language": "greek"
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+NGram Token Filter ：A token filter of type nGram。The following are settings that can be set for a nGram token filter type:
+min_gram ：默认为1，
+max_gram ：默认为2
+索引级别的 index.max_ngram_diff设置，用于控制the maximum allowed difference between max_gram and min_gram.
+
+
+Edge NGram Token Filter : A token filter of type edgeNGram.,The following are settings that can be set for a edgeNGram token filter type:
+min_gram ：默认为1，
+max_gram ：默认为2
+side : deprecated. Either front or back. Defaults to front.
+
+
+
+
+Porter Stem Token Filter :A token filter of type porter_stem that transforms the token stream as per the Porter stemming algorithm.
+Note, the input to the stemming filter must already be in lower case, so you will need to use Lower Case Token Filter or Lower Case Tokenizer farther down the Tokenizer chain in order for this to work properly!. For example, when using custom analyzer, make sure the lowercase filter comes before the porter_stem filter in the list of filters.
+
+
+
+
+Shingle Token Filter :Shingles are generally used to help speed up phrase queries. Rather than building filter chains by hand, you may find it easier to use the index-phrases option on a text field.
+A token filter of type shingle that constructs shingles (token n-grams) from a token stream. In other words, it creates combinations of tokens as a single token. For example, the sentence "please divide this sentence into shingles" might be tokenized into shingles "please divide", "divide this", "this sentence", "sentence into", and "into shingles".
+This filter handles position increments > 1 by inserting filler tokens (tokens with termtext "_"). It does not handle a position increment of 0.
+The following are settings that can be set for a shingle token filter type:
+max_shingle_size
+The maximum shingle size. Defaults to 2.
+min_shingle_size
+The minimum shingle size. Defaults to 2.
+output_unigrams
+If true the output will contain the input tokens (unigrams) as well as the shingles. Defaults to true.
+output_unigrams_if_no_shingles
+If output_unigrams is false the output will contain the input tokens (unigrams) if no shingles are available. Note if output_unigrams is set to true this setting has no effect. Defaults to false.
+token_separator
+The string to use when joining adjacent tokens to form a shingle. Defaults to " ".
+filler_token
+The string to use as a replacement for each position at which there is no actual token in the stream. For instance this string is used if the position increment is greater than one when a stop filter is used together with the shingle filter. Defaults to "_"
+
+
+The index level setting index.max_shingle_diff controls the maximum allowed difference between max_shingle_size and min_shingle_size.
+
+
+
+
+
+
+
+
+
+
+Stop Token Filter :A token filter of type stop that removes stop words from token streams.支持以下配置
+
+stopwords ：一个停用词列表，默认为内置的_english_停用词
+stopwords_path ：停用词文件路径(either relative to config location, or absolute) 。每一行一个停用词且文件必须是UTF-8编码
+ignore_case ：如果为true,那么会把所有单词都转为小写，默认为false
+remove_trailing ：Set to false in order to not ignore the last term of a search if it is a stop word. This is very useful for the completion suggester as a query like green a can be extended to green apple even though you remove stop words in general. Defaults to true
+
+
+
+
+
+
+
