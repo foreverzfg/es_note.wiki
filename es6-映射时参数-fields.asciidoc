@@ -1,0 +1,114 @@
+fields ：为不同目的以不同方式索引相同字段通常很有用。 这是multi-fields的目的。 例如，字符串字段可以映射为全文搜索的文本字段，也可以映射为排序或聚合的关键字字段：
+PUT my_index_fields
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "city": {
+          "type": "text",
+          "fields": {       
+            "raw": {           The city.raw field is a keyword version of the city field 
+                       "type":  "keyword"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+PUT my_index_fields/_doc/1
+{
+  "city": "New York"
+}
+
+PUT my_index_fields/_doc/2
+{
+  "city": "York"
+}
+
+GET my_index_fields/_search
+{
+  "query": {
+    "match": {
+      "city": "york"         The city field can be used for full text search.
+    }
+  },
+  "sort": {
+    "city.raw": "asc"                  The city.raw field can be used for sorting 
+  },
+  "aggs": {
+    "Cities": {
+      "terms": {
+        "field": "city.raw"           The city.raw field can be used for  aggregations
+      }
+    }
+  }
+}
+
+
+Multi-fields 不会改变原始 _source 字段（Multi-fields do not change the original _source field）。The fields setting is allowed to have different settings for fields of the same name in the same index. New multi-fields can be added to existing fields using the PUT mapping API.。Multi-fields的另一个用例是以不同方式分析相同字段以获得更好的相关性。 例如，我们可以使用标准分析器对字段进行索引，该分析器将文本分解为单词，并再次使用英语分析器将单词还原成词根形式：
+PUT my_index_fields_analyzer
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "text": {      text字段使用standard 分析器
+          "type": "text",
+          "fields": {
+            "english": {              text.english字段使用english分析器
+              "type":     "text",
+              "analyzer": "english"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+PUT my_index_fields_analyzer/_doc/1
+{ "text": "quick brown fox" } 
+
+PUT my_index_fields_analyzer/_doc/2
+{ "text": "quick brown foxes" } 
+
+GET my_index_fields_analyzer/_search
+{
+  "query": {
+    "multi_match": {
+      "query": "quick brown foxes",
+      "fields": [              查询text与text.english字段，并合并评分
+        "text",
+        "text.english"
+      ],
+      "type": "most_fields" 
+    }
+  }
+}
+"text"字段在第一个文档中包含词项"fox"，在第二个文档中包含词项"foxes"。 text.english字段包含两个文件的"fox"，因为第二个文档的"foxes"还原成"fox"。查询字符串还由standard分析器分析“text”字段，并由english分析器分析text.english字段。 stemmed field 允许查询"foxes "也匹配仅包含"fox"的文档。 这允许我们匹配尽可能多的文档。 通过查询未被还原的文本字段，我们提高了与“foxe”完全匹配的文档的相关性得分。
+响应如下：
+"hits": {
+    "total": 2,
+    "max_score": 1.7260926,
+    "hits": [
+      {
+        "_index": "my_index_fields_analyzer",
+        "_type": "_doc",
+        "_id": "2",
+        "_score": 1.7260926,
+        "_source": {
+          "text": "quick brown foxes"
+        }
+      },
+      {
+        "_index": "my_index_fields_analyzer",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 1.4384105,
+        "_source": {
+          "text": "quick brown fox"
+        }
+      }
+    ]
+  }
