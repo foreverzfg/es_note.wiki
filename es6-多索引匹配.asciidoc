@@ -1,0 +1,184 @@
+日期型的索引匹配
+日期型的索引匹配搜索可以过滤时段（不用搜索所有的索引再过滤里面的数据，而是只搜索特定时间的索引，提高了性能）日期型索引格式为：<static_name{date_math_expr{date_format|time_zone}}> 即<特定索引名｛日期匹配表达大{日期格式|时区}}> 其中
+static_name
+is the static text part of the name
+date_math_expr
+is a dynamic date math expression that computes the date dynamically
+date_format
+is the optional format in which the computed date should be rendered. Defaults to YYYY.MM.dd.
+time_zone
+is the optional time zone . Defaults to utc.
+
+但请求Url串中 必须在尖括号内包含日期数学索引名称表达式，并且所有特殊字符都应该是URI编码的，如
+GET /<logstash-{now/d}>/_search
+  对应的请求URL为 GET /%3Clogstash-%7Bnow%2Fd%7D%3E/_search
+
+特殊编码映射关系                             
+<
+%3C
+>
+%3E
+/
+%2F
+{
+%7B
+}
+%7D
+|
+%7C
++
+%2B
+:
+%3A
+,
+%2C
+
+比如再起时间为2024年3月22号
+<logstash-{now/d}>
+logstash-2024.03.22
+<logstash-{now/M}>
+logstash-2024.03.01
+<logstash-{now/M{YYYY.MM}}>
+logstash-2024.03
+<logstash-{now/M-1M{YYYY.MM}}>
+logstash-2024.02
+<logstash-{now/d{YYYY.MM.dd|+12:00}}>
+logstash-2024.03.23
+
+ 
+如果索引名中有｛和｝符号，那么得转义  <elastic\\{ON\\}-{now/M}>  表示 elastic{ON}-2024.03.01
+
+假设索引名的格式为logstash-YYYY.MM.dd，查询过去3天的索引
+GET /<logstash-{now/d-2d}>,<logstash-{now/d-1d}>,<logstash-{now/d}>/_search
+
+GET /%3Clogstash-%7Bnow%2Fd-2d%7D%3E%2C%3Clogstash-%7Bnow%2Fd-1d%7D%3E%2C%3Clogstash-%7Bnow%2Fd%7D%3E/_search
+
+
+
+Pretty Results
+When appending ?pretty=true to any request made, the JSON returned will be pretty formatted (use it for debugging only!). Another option is to set ?format=yaml which will cause the result to be returned in the (sometimes) more readable yaml format.
+Human readable output
+Statistics are returned in a format suitable for humans (eg "exists_time": "1h" or "size": "1kb") and for computers (eg "exists_time_in_millis": 3600000 or "size_in_bytes": 1024). The human readable values can be turned off by adding ?human=false to the query string. This makes sense when the stats results are being consumed by a monitoring tool, rather than intended for human consumption. The default for the human flag is false.
+
+响应过滤：
+可指定返回的属性，用逗号分隔
+如GET /_search?q=elasticsearch&filter_path=took,hits.hits._id,hits.hits._score，响应结果
+{
+ 
+  "took" : 3,
+ 
+  "hits" : {
+ 
+    "hits" : [
+ 
+      {
+ 
+        "_id" : "0",
+ 
+        "_score" : 1.6375021
+ 
+      }
+ 
+    ]
+ 
+  }
+}
+}
+也支持通配符
+GET /_cluster/state?filter_path=metadata.indices.*.stat*
+
+并且**通配符可以用于包含字段而不知道字段的确切路径。例如，我们可以用这个请求返回每个段的Lucene版本。
+GET /_cluster/state?filter_path=routing_table.indices.**.state
+返回结果
+{
+ 
+  "routing_table": {
+ 
+    "indices": {
+ 
+      "twitter": {
+ 
+        "shards": {
+ 
+          "0": [{"state": "STARTED"}, {"state": "UNASSIGNED"}],
+ 
+          "1": [{"state": "STARTED"}, {"state": "UNASSIGNED"}],
+ 
+          "2": [{"state": "STARTED"}, {"state": "UNASSIGNED"}],
+ 
+          "3": [{"state": "STARTED"}, {"state": "UNASSIGNED"}],
+ 
+          "4": [{"state": "STARTED"}, {"state": "UNASSIGNED"}]
+ 
+        }
+ 
+      }
+ 
+    }
+ 
+  }
+}
+}
+
+也可以用-号来排除字段，如GET /_count?filter_path=-_shards
+如GET /_count返回
+{
+  "count": 1116772,
+  "_shards": {
+    "total": 43,
+    "successful": 43,
+    "skipped": 0,
+    "failed": 0
+  }
+}
+而GET /_count?filter_path=-_shards.total
+{
+  "count": 1124078,
+  "_shards": {
+    "successful": 43,
+    "skipped": 0,
+    "failed": 0
+  }
+}
+
+平置 flat_settings：当为ture时，返回的文档字段是在同一层，如
+GET bank/_settings?flat_settings=true
+返回
+{
+  "bank": {
+    "settings": {
+      "index.creation_date": "1541747776201",
+      "index.number_of_replicas": "1",
+      "index.number_of_shards": "5",
+      "index.provided_name": "bank",
+      "index.uuid": "Oyjj3MlgRp-9exQYf3d5TA",
+      "index.version.created": "6030199"
+    }
+  }
+}
+
+而GET bank/_settings返回
+{
+  "bank": {
+    "settings": {
+      "index": {
+        "creation_date": "1541747776201",
+        "number_of_shards": "5",
+        "number_of_replicas": "1",
+        "uuid": "Oyjj3MlgRp-9exQYf3d5TA",
+        "version": {
+          "created": "6030199"
+        },
+        "provided_name": "bank"
+      }
+    }
+  }
+}
+
+error_trace参数，如果设置为true那么 当请求发生错误时，会返回更详细的错误信息，如POST /twitter/_search?size=surprise_me&error_trace=true。
+
+source_content_type 参数：对于不接受非POST请求的请求体的库，您可以将请求体作为源查询字符串参数传递。在使用此方法时，source_content_type参数还应该传递一个媒体类型值，该值指示源的格式，例如application/json。
+
+rest.action.multi.allow_explicit_index: false配置项：许多用户使用具有基于URL的访问控制的代理来确保对ElastichSearch索引的访问，对于多搜索、多查询、批量操作，用户可以在URL中以及在请求主体内的每个单个请求上指定索引，这就对基于URL访问控制带来挑战， 为了阻止用户重写在URL中指定的索引，需要在ElastichSearch.yml中配置rest.action.multi.allow_explicit_index: false，默认的是ture，如果指定为false那么ElastichSearch将会拒绝在请求消息中指定了索引的请求
+
+当索引时：在主分片本身失败的情况下，承载主分片的节点将向Master发送一个消息。索引操作将等待（最多1分钟，默认情况下）Master节点从备份分片中选择中的一个副本成为新的主分片。然后，操作将被转发到新的主分片。注意，主机还监视节点的健康，并且可以决定主动降级主节点。这通常发生在持有主节点的节点通过网络问题与集群隔离时。当主分片操作成功后，还需要向副分片同步，在副分片同步时可能会出现问题（比如副分片有问题，或者网络原因造成副分片收不到数据或者副分片操作成功后向主分片的响应不能送达），在这些错误情况下为了保证数据一致性、完整性，主分片会向Master节点请求将错误的副分片从同步分片中移除，只有当移除错误的副分片操作被Master节点确认后，主分片才会响应客户端。同时Master节点会指示其他节点创建一个新的副分片用来存储发生错误的副分片数据。在操作转发到副本时，主分片将使用副分片本来检验它自己仍然是活动的主分片。如果主分片由于网络分区（或长GC）而被隔离，那么它在意识到它已经被降级之前仍会继续处理传入的索引操作。副分片会拒绝来自旧的主分片的操作请求。当旧的主分片收到来自副本拒绝的响应时，表示它已经不再是主分片了，然后它将联系Master节点并知道它已经被替换了。然后将操作路由到新的主分片。
