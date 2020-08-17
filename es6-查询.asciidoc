@@ -1,0 +1,624 @@
+GET /_search
+{
+    "query": {
+        "match_all": { //查询所有
+		 "boost" : 1.2  自定义所有文档得分为1.2
+	}
+    }
+}
+
+GET /_search
+{
+    "query": {
+        "match_none": {}  
+    }
+}
+
+match：是一种boolean查询，这意味着对所提供的文本进行分析，所提供的文本构造一个布尔查询。可以将运算符标志设置为or或 and ，以控制布尔子句查询（默认为or）。可使用参数minimum_should_match 控制文档最小匹配的子句个数。参数analyzer 用来设置使用哪个分析器将对文本执行分析过程。它默认为字段显式映射定义或默认搜索分析器。可以将lenient参数设置为true以忽略由数据类型不匹配引起的异常，例如尝试使用文本查询字符串查询数字字段。默认为false
+
+fuzziness：模糊查询允许根据查询的字段类型进行模糊匹配。在这种情况下，可以设置prefix_length 和max_expansions 来控制模糊过程。如果设置了fuzzy选项，查询将使用top_terms_blended_freques_${max_expansions}作为重写方法，fuzzy_rewrite参数允许控制如何重写查询。默认情况下允许模糊换位（ab→ba），但可以通过将fuzzy_transpositions 设置为false来禁用
+
+zero terms：如果使用的分析器像停止筛选器一样删除查询中的所有标记，则默认行为是完全不匹配任何文档。为了更改可以使用zero_terms_query选项，该选项接受none（默认）和all(与match_all匹配)。如
+GET /_search
+{
+    "query": {
+        "match" : {
+            "message" : {
+                "query" : "to be or not to be",
+                "operator" : "and",
+                "zero_terms_query": "all"
+            }
+        }
+    }
+}
+
+cutoff_frequency：match查询支持cutoff_frequency， 用来指定一个绝对或相对文档频率，其中高频的词项会加入到可选的子查询中并且高频的词项仅在低频的词项中的一项（若是“or”运算符）或全部（对于“and”运算符匹配）低于（截止频率以下）时计得分。此查询允许在运行时动态处理stopwords ，与域无关，不需要stopwords 文件。它防止对高频术语进行评分/迭代，并且仅在更重要/更低频率的术语与文档匹配时才考虑这些术语。但是，如果所有查询项都高于给定的cutoff_frequency ，则查询将自动转换为纯连接（and）查询，以确保快速执行。如果cutoff_frequency 在[0..1]范围内，则表示相对于文档总数，如果大于或等于1.0，则为绝对截止频率
+GET /_search
+{
+    "query": {
+        "match" : {
+            "message" : {
+                "query" : "to be or not to be",
+                "cutoff_frequency" : 0.001
+            }
+        }
+    }
+}
+注意：cutoff_frequency是在分片级别的操作。
+同义词：match查询支持使用同义词筛选器扩展多术语同义词。当使用这个过滤器时，解析器为每个多术语同义词创建一个短语查询。例如，以下同义词：“NY，New York”将产生：(ny OR ("new york"))。也可以用连词来匹配多词同义词。
+GET /_search
+{
+   "query": {
+       "match" : {
+           "message": {
+               "query" : "ny city",
+               "auto_generate_synonyms_phrase_query" : false  默认为true
+           }
+       }
+   }
+}
+
+match_phrase 短语查询：分析文本并从分析文本中创建短语查询。可以使用analyzer配置使用哪个分析器将对文本执行分析过程，默认为创建索引时指定的分析器，若无则使用默认的搜索分析器，A phrase query matches terms up to a configurable slop (which defaults to 0) in any order. Transposed terms have a slop of 2.，也支持zero_terms_query选项
+GET /_search
+{
+    "query": {
+        "match_phrase" : {
+            "message" : "this is a test"，
+            "analyzer" : "my_analyzer",
+                        "zero_terms_query"：“none"
+        }
+    }
+}
+
+match_phrase_prefix 短信前缀查询：与match_phrase类似，只不过它允许对文本中最后一个词进行前缀匹配，同时还支持max_expansions选项（默认50），用来控制最后一个术语将扩展多少后缀。强烈建议将其设置为可接受的值，以控制查询的执行时间。
+GET /_search
+{
+    "query": {
+        "match_phrase_prefix" : {
+            "message" : {
+                "query" : "quick brown f",
+                "max_expansions" : 10
+            }
+        }
+    }
+}
+
+
+multi_match :基于match查询，允许指定多个字段
+GET /_search
+{
+  "query": {
+    "multi_match" : {
+      "query" : "this is a test",
+      "fields" : [ "subject^3", "message", "*name" ] fields必须，查询subject,message及所有以name结尾的字段，其中使用^3将subejct字段的权重提升到3倍
+    }
+  }
+}
+如果fields字段为空，则默认使用index.query.default_field的设置（在索引设置时）。multi_match内部执行方式取决于type参数。有如下取值
+
+best_fields
+默认类型，查找与任何字段匹配的文档，但使用最佳字段中的“_score”
+most_fields
+查找与任何字段匹配的文档，并组合每个字段的“_score”
+cross_fields
+使用相同的分析器处理字段，就像它们是一个大字段一样。在任何字段中查找每个单词
+phrase
+在每个字段上运行match_phrase查询，并使用最佳字段中的_score
+phrase_prefix
+在每个字段上运行match_phrase_prefix查询，并组合每个字段的_score
+
+
+
+
+
+
+best_fields：
+
+当您搜索在同一字段中找到的多个单词时，best_fields类型最有用。 例如，单个字段中的“brown fox”比一个字段中的“brown”更有意义，而另一个字段中的“fox”更有意义。best_fields类型为每个字段生成匹配查询，并将它们包装在dis_max查询中，以查找单个最佳匹配字段，例如
+GET /_search
+{
+  "query": {
+    "multi_match" : {
+      "query":      "brown fox",
+      "type":       "best_fields",
+      "fields":     [ "subject", "message" ],
+      "tie_breaker": 0.3
+    }
+  }
+}
+可能会以如下方式执行
+GET /_search
+{
+  "query": {
+    "dis_max": {
+      "queries": [
+        { "match": { "subject": "brown fox" }},
+        { "match": { "message": "brown fox" }}
+      ],
+      "tie_breaker": 0.3通常，best_fields类型使用单个最佳匹配字段的分数，但如果指定了tie_breaker，则它按如下方式计算分数：来自最佳匹配领域的得分加上所有其他匹配字段的tie_breaker * _score
+    }
+  }
+}
+muilti_match还支持analyzer, boost, operator, minimum_should_match, fuzziness, lenient, prefix_length, max_expansions, rewrite, zero_terms_query, cutoff_frequency, auto_generate_synonyms_phrase_query and fuzzy_transpositions这些设置。best_fields和most_fields类型是以字段为中心的 - 它们为每个字段生成匹配查询。这意味着operator和minimum_should_match参数分别应用于每个字段，这可能不是您想要的。例如
+
+GET /_search
+{
+  "query": {
+    "multi_match" : {
+      "query":      "Will Smith",
+      "type":       "best_fields",
+      "fields":     [ "first_name", "last_name" ],
+      "operator":   "and" 所有的词项必须出现
+    }
+  }
+}
+可以理解为(+first_name:will +first_name:smith)| (+last_name:will  +last_name:smith)
+
+most_fields
+当查询包含以不同方式分析的同一文本的多个字段时，most_fields类型非常有用有用。例如，主字段可以包含同义词、词干和不带音调符号的术语。第二个字段可以包含原始术语，第三个字段可以包含。通过结合所有三个字段的得分，我们可以将尽可能多的文档与主字段匹配，但使用第二和第三个字段将最相似的结果推到列表的顶部。
+GET /_search
+{
+  "query": {
+    "multi_match" : {
+      "query":      "quick brown fox",
+      "type":       "most_fields",
+      "fields":     [ "title", "title.original", "title.shingles" ]
+    }
+  }
+}
+可能会被执行为
+GET /_search
+{
+  "query": {
+    "bool": {
+      "should": [
+        { "match": { "title":          "quick brown fox" }},
+        { "match": { "title.original": "quick brown fox" }},
+        { "match": { "title.shingles": "quick brown fox" }}
+      ]
+    }
+  }
+}每个match子句的分数相加，然后除以match子句的数目。也支持analyzer, boost, operator, minimum_should_match, fuzziness, lenient, prefix_length, max_expansions, rewrite, zero_terms_query and cutoff_frequency设置
+
+phrase and phrase_prefix：
+与best_fields类似，但使用match_phrase 或 match_phrase_prefix 查询而不是使用match查询，例如
+GET /_search
+{
+  "query": {
+    "multi_match" : {
+      "query":      "quick brown f",
+      "type":       "phrase_prefix",
+      "fields":     [ "subject", "message" ]
+    }
+  }
+}可能执行为
+GET /_search
+{
+  "query": {
+    "dis_max": {
+      "queries": [
+        { "match_phrase_prefix": { "subject": "quick brown f" }},
+        { "match_phrase_prefix": { "message": "quick brown f" }}
+      ]
+    }
+  }
+}
+支持accepts analyzer, boost, lenient, slop and zero_terms_query设置，phrase_prefix还支持max_expansions设置
+
+cross_field:
+cross_fields类型对于匹配多个字段的结构化文档特别有用。例如，当查询对first_name和last_name字段时查询“Will Smith”字符串时，“best_fields”类型可能在一个字段中具有“Will”而在另一个字段中具有“Smith”。若使用best_fields类型或者most_fields类型则存在两个问题：1、operator与minimum_should_match是应用在字段上而不是词项上；2、第二个问题与相关性有关：first_name和last_name字段中的不同词项频率会产生意外结果。例如：例如，想象我们有两个人：“Will Smith”和“Smith Jones”。“Smith”作为姓氏是非常普遍的（因此不太重要），但“Smith”作为名字非常罕见（因此非常重要）。如果我们搜索“Will Smith”，“Smith Jones”文档可能会出现在更好的匹配“Will Smith”之上，因为first_name：smith的得分超过了first_name：will plus last_name：smith的组合得分。处理这些类型的查询的一种方法是将first_name和last_name字段索引到单个full_name字段中。当然，这只能在索引时完成。cross_field类型尝试通过采用以词项为中心的方法在查询时解决这些问题。它首先将查询字符串分析为单个词项，然后在任何字段中查找每个词项，就好像它们是一个大字段一样，例如：
+GET /_search
+{
+  "query": {
+    "multi_match" : {
+      "query":      "Will Smith",
+      "type":       "cross_fields",
+      "fields":     [ "first_name", "last_name" ],
+      "operator":   "and"
+    }
+  }
+}
+执行为：+(first_name:will  last_name:will) +(first_name:smith last_name:smith)
+换句话说，所有词项必须出现在至少一个字段中才能匹配文档。这解决了两个问题中的一个。通过混合各字段的词项频率，解决了词项频率不同的问题，从而消除了这些差异。在实践中，first_name：smith将被视为具有与last_name相同的频率：smith，加1。 这将使first_name和last_name上的匹配具有可比较的分数，对last_name具有微小的优势，因为它是包含smith的最可能的字段。请注意，cross_fields通常仅对短字符串字段有用，所有短字符串字段的增益均为1.否则，增强，术语频率和长度规范化会对分数产生影响，使得术语统计的混合不再有意义。支持accepts analyzer, boost, operator, minimum_should_match, lenient, zero_terms_query and cutoff_frequency设置
+GET bank/_validate/query?explain=true
+{
+   "query": {
+    "multi_match" : {
+      "query":      "Will Smith",
+      "type":       "cross_fields",
+      "fields":     [ "firstname", "lastname" ],
+      "operator":   "and"
+    }
+  }
+}解析如下
+ "explanations": [
+    {
+      "index": "bank",
+      "valid": true,
+      "explanation": "+blended(terms:[firstname:will, lastname:will]) +blended(terms:[firstname:smith, lastname:smith])"
+    }
+  ]
+
+Common Terms Query：common terms query是停用词的现代替代方法，可提高搜索结果的准确性和recall（通过考虑停用词），而不会牺牲性能。查询中的每个词项都有成本。 搜索“The brown fox”需要三个术语查询，每个查询分别对应于“the”，“brown”和“fox”，所有这些查询都针对索引中的所有文档执行。 对“the”的查询可能与许多文档匹配，因此对相关性的影响比其他两个词项小得多。以前，这个问题的解决方案是忽略高频率的术语。 通过将“the”视为一个停用词，我们减少了索引大小并减少了需要执行的词项查询的数量。这种方法的问题在于，虽然停用词对相关性的影响很小，但它们仍然很重要。 如果我们删除了停用词，我们会失去精确度，（例如我们无法区分“happy”和“not happy”）并且我们会失去recall（例如“The The”或“To be or be to be”这样的文字根本就不会 存在于索引中）。 common terms query将查询词项划分为两组：更重要（即低频术语）和不太重要（即先前已成为停用词的高频术语）。首先，它搜索与更重要的词项匹配的文档。 这些词项出现在较少的文档中，对相关性有较大影响。然后，它对不太重要的词项执行第二次查询 - 这些词项经常出现并且对相关性的影响很小。 但是，它不是计算所有匹配文档的相关性分数，而是仅计算已由第一个查询匹配的文档的_score。 通过这种方式，高频项可以改善相关性计算。如果查询仅包含高频词项，则查询将作为AND（连接）查询执行，换句话说，所有词项都是必需的。即使每个单独的词项与许多文档匹配，词项组合也会将结果集缩小到最相关的范围。查询也可以作为具有特定minimum_should_match的OR运行执行，在这种情况下，minimum_should_match应该使用足够高的值。根据cutoff_frequency将术语分配为高频或低频组，cutoff_frequency可以指定为绝对频率（> = 1）或相对频率（0.0 ... 1.0）。 （请记住，文档频率是按照每个分片级别计算的，相关性已被破坏。）Common Terms查询最有趣的属性是它自动适应域特定的停用词。例如，在视频托管网站上，“剪辑”或“视频”等常用术语将自动表现为停用词，而无需维护手动列表
+例如
+GET /_search
+{
+    "query": {
+        "common": {
+            "body": {
+                "query": "this is bonsai cool",
+                "cutoff_frequency": 0.001      单词的频率大于0。1%将被视为常用词，如this, is
+            }
+        }
+    }
+}
+
+
+Term Level Query
+虽然全文查询将在执行之前分析查询字符串，但是词项级别的查询对存储在反向索引中的精确词项进行操作，并且在仅针对具有normalizer属性的关键字字段查询之前将规一化词项。这些查询通常用于结构化数据，如数字，日期和枚举，而不是全文字段。 或者，它们允许您在分析过程之前制定低级查询，词项级别的查询分为：
+term query ：查找指定字段中包含指定词项的文档。
+terms query ：查找指定字段中包含任意指定词项的文档。
+terms_set query ：查找与一个或多个指定词项匹配的文档。 必须匹配的词项数量取决于指定的最小值应匹配个数或脚本。
+range query ：查询在指定字段在指定范围（数字、日期、字符串）内的文档
+exists query ：查找指定字段包含任何非空值的文档。
+prefix query ：查找指定字段包含以指定的确切前缀开头的词项的文档。
+wildcard query ：查找指定字段包含与指定模式匹配的词项的文档，其中模式支持单字符通配符（？）和多字符通配符（*）
+regexp query ：查找指定字段包含与指定的正则表达式匹配的词项的文档。
+fuzzy query ：查找指定字段包含与指定术语模糊相似的词项的文档。模糊度是以Levenshtein编辑距离1或2来衡量的。
+type query ：查找指定类型的文档。
+ids query ：查找具有指定类型和ID的文档。
+
+Term Query：查倒排索引中包括指定的精确词项的文档，可以指定boost参数以使某词项具有比另一词项更高的相关性分数
+GET _search
+{
+  "query": {
+    "bool": {
+      "should": [
+        {
+          "term": {
+            "status": {
+              "value": "urgent",
+              "boost": 2.0  “urgent”查询子句的增强值为2.0，这意味着它的重要性是“normal”查询子句的两倍。
+            }
+          }
+        },
+        {
+          "term": {
+            "status": "normal" 
+          }
+        }
+      ]
+    }
+  }
+}
+字符串字段可以是文本类型（视为全文，如电子邮件正文）或关键字（视为确切值，如电子邮件地址或邮政编码）。确切的值（如数字，日期和关键字）在添加到倒排索引的字段中已经被指定了确切值，以便使它们可搜索。但是，会分析text字段。这意味着它们的值首先通过分析器生成一个词项列表，然后将列表中的词项添加到倒排索引中。有许多方法可以分析文本：默认的标准分析器会丢弃大多数标点符号，将文本分解为单个单词，并转换为小写。例如，标准分词器会将字符串“Quick Brown Fox！”转换为[quick，brown，fox]。该分析过程使得可以在大块全文中搜索单个单词。term查询在字段的倒排索引中查找确切的词项 - 它对该字段的分析器一无所知。这使得在关键字字段或数字或日期字段中查找值非常有用。查询全文字段时，请改用match查询，该查询了解字段的分析方式。例如
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "full_text": {
+          "type":  "text"   类型为文档
+        },
+        "exact_value": {
+          "type":  "keyword"   类型为keyword
+        }
+      }
+    }
+  }
+}
+
+PUT my_index/_doc/1
+{
+  "full_text":   "Quick Foxes!",   类型为文本，会被分析器分析为两个词项存储在倒排索引中[quick、foxes]
+  "exact_value": "Quick Foxes!"   类型为keyword，不会被分析器处理，保持原样存储在倒排索引中
+}
+
+GET my_index/_search
+{
+  "query": {
+    "term": {
+      "exact_value": "Quick Foxes!"   exact_value是keyword类型，term查询，可以查询出结果
+    }
+  }
+}
+
+GET my_index/_search
+{
+  "query": {
+    "term": {
+      "full_text": "Quick Foxes!" full_text字段是text类型，存储时已经被分析器处理了，那么term查询，就查不出结果
+    }
+  }
+}
+
+GET my_index/_search
+{
+  "query": {
+    "term": {
+      "full_text": "foxes" full_text字段是text类型,被默认的分析器分成foxes与quick两个词项，可以查询出结果
+    }
+  }
+}
+
+GET my_index/_search
+{
+  "query": {
+    "match": {
+      "full_text": "Quick Foxes!" full_text字段是text类型,使用match查询，可以查询出结果
+    }
+  }
+}
+
+
+Terms Query:查找指定字段中包括任意词项的文档，支持以下选项
+index：从指定索引中获取词项
+type：从指定类型中获取词项
+id：从指定Id的文档中获取词项
+path：从指定字段路径中获取词项
+routing：A custom routing value to be used when retrieving the external terms doc. 
+执行具有大量词项的terms查询请求可能非常慢，因为每个附加词项都需要额外的处理和内存。 为了防止这种情况，直接或通过查找可以在词项查询中使用的最大词项数限制为65536，也可以使用索引设置index.max_terms_count更改特定索引的此默认最大值。
+首先，我们为id为2的用户，指定其关注者索引信息，然后从id为1的用户索引推文。最后，我们搜索与用户2的关注者匹配的所有推文。
+PUT /users/_doc/2
+{
+    "followers" : ["1", "3"]
+}
+
+PUT /tweets/_doc/1
+{
+    "user" : "1"
+}
+
+GET /tweets/_search
+{
+    "query" : {
+        "terms" : {
+            "user" : {
+                "index" : "users",
+                "type" : "_doc",
+                "id" : "2",
+                "path" : "followers"
+            }
+        }
+    }
+}
+
+Terms set Query:返回与至少一个或多个提供的词项匹配的任何文档。 这些词项未经过分析，因此必须完全匹配。 必须匹配的词项数量因文档而异，并且由最小匹配字段控制或每个文档计算至少应匹配脚本。
+PUT /my-index
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "required_matches": {
+                    "type": "long"
+                }
+            }
+        }
+    }
+}
+
+PUT /my-index/_doc/1?refresh
+{
+    "codes": ["ghi", "jkl"],
+    "required_matches": 2
+}
+
+PUT /my-index/_doc/2?refresh
+{
+    "codes": ["def", "ghi"],
+    "required_matches": 2
+}
+
+GET /my-index/_search
+{
+    "query": {
+        "terms_set": {
+            "codes" : {
+                "terms" : ["abc", "def", "ghi"],
+                "minimum_should_match_field": "required_matches"  指定minimum_should_match_field为字段required_matches的值
+            }
+        }
+    }
+}
+响应如下：
+{
+  "took": 13,
+  "timed_out": false,
+  "_shards": {
+    "total": 5,
+    "successful": 5,
+    "skipped" : 0,
+    "failed": 0
+  },
+  "hits": {
+    "total": 1,
+    "max_score": 0.5753642,
+    "hits": [
+      {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "2",
+        "_score": 0.5753642,
+        "_source": {
+          "codes": ["def", "ghi"],
+          "required_matches": 2
+        }
+      }
+    ]
+  }
+}
+
+Range Query
+GET _search
+{
+    "query": {
+        "range" : {
+            "age" : {
+                "gte" : 10,
+                "lte" : 20,
+                "boost" : 2.0   Sets the boost value of the query, defaults to 1.0
+            }
+        }
+    }
+}
+
+Exists Query：返回指定字段值为非空的文档（若文档没有指定字段，那么这个文档也会被返回）如
+GET /_search
+{
+    "query": {
+        "exists" : { "field" : "user" }
+    }
+}
+那么下面这些文档会被返回
+{ "user": "jane" }
+{ "user": "" } 
+{ "user": "-" } 
+{ "user": ["jane"] }
+{ "user": ["jane", null ] } 
+而以下这些文档不会被返回
+"user": null }
+{ "user": [] } 
+{ "user": [null] } 
+{ "foo":  "bar" }  因为没有user字段。
+如果字段映射包含null_value设置，则使用指定的null_value替换显式空值。 例如，如果用户字段映射如下：
+PUT /example
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "user": {
+          "type": "keyword",
+          "null_value": "_null_"  用字符串_null_替换null，
+        }
+      }
+    }
+  }
+}
+那么文档{ "user": null }、{ "user": [null] }就会返回，而文档{ "user": [] }、{ "foo": "bar" }仍然不会返回（仍然当作不存在）
+
+
+Prefix Query：匹配包含具有指定前缀（未分析）的词项的字段的文档。 前缀查询映射到Lucene PrefixQuery。 以下匹配用户字段包含以ki开头的术语的文档
+
+GET /_search
+{ "query": {
+    "prefix" : { "user" : "ki" }
+  }
+}
+GET /_search
+{ "query": {
+    "prefix" : { "user" :  { "value" : "ki", "boost" : 2.0 } }
+  }
+}
+
+Wildcard Query：匹配具有与通配符表达式匹配的字段（未分析）的文档。 支持的通配符是*，它匹配任何字符序列（包括空字符序列）和？，它匹配任何单个字符。 请注意，此查询可能很慢，因为它需要迭代多个术语。 为了防止极慢的通配符查询，通配符术语不应该以通配符*或？之一开头。 通配符查询映射到Lucene WildcardQuery
+GET /_search
+{
+    "query": {
+        "wildcard" : { "user" : "ki*y" }
+    }
+}
+GET /_search
+{
+    "query": {
+        "wildcard" : { "user" : { "value" : "ki*y", "boost" : 2.0 } }
+    }
+}
+
+Regexp Query：正则表达式查询允许使用正则表达式词项查询。 “term query”表示Elasticsearch将regexp应用于该字段经分词后生成的词项，而不是该字段的原始文本。正则表达式很危险，因为很容易意外创建一个看视无害但却需要指数级别个内部确定的自动机状态（以及相应的RAM和CPU）来执行Lucene。 Lucene使用max_determinized_states设置阻止这些（默认为10000）。 您可以提高此限制以允许执行更复杂的正则表达式
+GET /_search
+{
+    "query": {
+        "regexp":{
+            "name.first": {
+                "value": "s.*y",
+                "boost":1.2,
+                "flags" : "INTERSECTION|COMPLEMENT|EMPTY",
+                "max_determinized_states": 20000
+            }
+        }
+    }
+}
+
+Fuzzy Query: 模糊查询使用基于Levenshtein编辑距离的相似性。模糊查询生成匹配项，匹配项在fuzziness中指定的最大编辑距离内，然后检查词项字典以找出索引中实际存在哪些生成的词项。 最终查询使用最多匹配词项的max_expansions
+GET /_search
+{
+    "query": {
+       "fuzzy" : { "user" : "ki" }
+    }
+}
+GET /_search
+{
+    "query": {
+        "fuzzy" : {
+            "user" : {
+                "value": "ki",
+                "boost": 1.0,
+                "fuzziness": 2,      最大编辑距离，默认为AUTO
+                "prefix_length": 0,  不会“模糊化”的初始字符数。 这有助于减少必须检查的词项数量。 默认为0
+                "max_expansions": 100,  模糊查询将扩展到的最大词项数。 默认为50
+                                "transpositions":true               是否支持模糊转转置（ab→ba）。 默认值为false
+            }
+        }
+    }
+}
+如果prefix_length被设置成0、max_expansions被设置成一个很大的数字，则此查询可能非常繁重。 这可能导致索引中的每个词项都被检查！
+
+Type Query:过滤与提供的文档/映射类型匹配的文档
+GET /_search
+{
+    "query": {
+        "type" : {
+            "value" : "_doc"
+        }
+    }
+}
+
+Ids Query:过滤仅包含提供的ID的文档。 请注意，此查询的Id是使用_uid字段
+GET /_search
+{
+    "query": {
+        "ids" : {
+            "type" : "_doc",
+            "values" : ["1", "4", "100"]
+        }
+    }
+}
+type是可选的，可以省略，也可以接受值数组。 如果未指定类型，则尝试在索引映射中定义的所有类型。
+
+参数minimum_should_match的可能取值
+Integer
+3
+无论可选子句的数量如何，只需要满足指定个数的子句即可（文档就会认为满足）
+Negative Integer
+-2
+Indicates that the total number of optional clauses, minus this number should be mandatory.（需要满足所有子句的个数+（-2）才认为文档满足条件）
+Percentage
+75%
+Indicates that this percent of the total number of optional clauses are necessary. The number computed from the percentage is rounded down and used as the minimum. 子句个数乘以百分比向下取整，如5*75%=3.75》3，即在有5个子句的情况下，只要满足3个子句即认为文档可以被命中
+Negative percentage
+-25%
+Indicates that this percent of the total number of optional clauses can be missing. The number computed from the percentage is rounded down, before being subtracted from the total to determine the minimum.表示可以缺失可选子句总数的百分比。 从百分比计算的数字向下舍入，然后从总数中减去以确定最小值。如有5个子句，那么可以不匹配的子句数为5*25%=1.25>1,那么表示文档至少要匹配5-1=4个子句才算命中。
+Combination
+3<90%
+A positive integer, followed by the less-than symbol, followed by any of the previously mentioned specifiers is a conditional specification. It indicates that if the number of optional clauses is equal to (or less than) the integer, they are all required, but if it’s greater than the integer, the specification applies. In this example: if there are 1 to 3 clauses they are all required, but for 4 or more clauses only 90% are required.
+正整数，后跟小于号，后跟任何上面提到条件规范。 它表示如果可选子句的数量等于（或小于）整数，则它们都是必需的，但如果它大于整数，则适用后面的条件规范。 在这个例子中：如果有1到3个条款，则它们都是必需的，但是对于4个或更多条款，只需要90％
+Multiple combinations
+2<-25%  9<-3
+Multiple conditional specifications can be separated by spaces, each one only being valid for numbers greater than the one before it. In this example: if there are 1 or 2 clauses both are required, if there are 3-9 clauses all but 25% are required, and if there are more than 9 clauses, all but three are required.多个条件规范可以用空格分隔，每个条件仅对大于之前的数字有效。 在这个例子中：如果有1或2个子句那么都需要满足，如果有3-9个子句，则不满足的子句最多为25％，如果有超过9个子句，则不满足的子句最多为3个其他的子句都需要
+
+
+
+
+
+
+
+When dealing with percentages, negative values can be used to get different behavior in edge cases. 75% and -25% mean the same thing when dealing with 4 clauses, but when dealing with 5 clauses 75% means 3 are required, but -25% means 4 are required.
+处理百分比时，负值可用于在边缘情况下获得不同的行为。 在处理4个子句时，75％和-25％的含义相同 都为3，但在处理5子句款时，75％表示需要3个，但-25％表示需要4个。
+
+Multi Term Query Rewrite ：多词项查询（如通配符和前缀）称为多词项查询，最终会经历重写过程。 这也发生在query_string上。 所有这些查询都允许控制如何使用rewrite参数重写它们：
+constant_score：默认，当匹配的词项很少时执行类似constant_score_boolean，否则按顺序访问所有匹配的词项并标记该词项的文档。 匹配文档被分配一个等于查询提升的常量分数。
+scoring_boolean： 一种重写方法，首先将每个词项转换为布尔查询中的should子句，并保留由查询计算的分数。 请注意，通常这样的分数对用户来说没有意义，并且需要CPU进行计算，所以使用constant_score几乎总是更好。 如果重写方法超出布尔查询限制（默认为1024），则会遇到太多的子句失败。
+constant_score_boolean：与scoring_boolean类似，但不计算得分。 相反，每个匹配文档都会获得与查询提升相等的常量分数。 如果重写方法超出布尔查询限制（默认为1024），则会遇到太多的子句失败。
+ top_terms_N：首先将每个词项转换为布尔查询中的should子句，并保留由查询计算的分数。此重写方法仅使用最高评分词项，因此它不会溢出布尔最大子句数。 N控制要使用的最高得分词项的大小。
+top_terms_boost_N:：一种重写方法，首先在布尔查询中将每个词项转换为should子句，但分数仅作为boost计算。此rewrite方法只使用最高评分词项，因此不会溢出boolean max子句计数。n控制要使用的最高评分词项的大小。
+top_terms_blended_freqs_N：一种重写方法，首先将每个词项转换为布尔查询中的should子句，但所有词项查询都将计算得分视为具有相同的频率。实际上，使用的频率是所有匹配项的最大频率。此重写方法仅使用最高评分词项，因此它不会溢出布尔最大子句计数。 N控制要使用的最高得分词项的大小。
