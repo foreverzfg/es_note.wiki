@@ -1,0 +1,174 @@
+一些集群级API可以对节点子集进行操作，节点子集可以通过节点过滤器指定。例如，任务管理、节点状态和节点信息API可以报告来自过滤的节点集合的结果，而不是来自所有节点的结果。节点过滤器被写为一个逗号分隔的单个过滤器列表，每个过滤器都添加或删除所选子集中的节点。每个过滤器可以是以下之一
+_all: 所有节点
+_local: 本地节点
+_master：当前的Master节点
+IP地址或主机名：用于将所有匹配节点添加到子集
+通配符：它将匹配的节点添加到其名称、地址或主机名与模式匹配的子集中
+master:true、 data:true、 ingest:true 或 coordinating_only:true：它们分别向子集添加所有主合格节点、所有数据节点、所有摄取节点和所有只协调节点
+master:false、data:false、 ingest:false 或 coordinating_only:false：它们分别从子集中删除所有主合格节点、所有数据节点、所有摄取节点和所有只协调节点
+attrname:attrvalue形式的一对模式，使用*通配符，它向子集添加所有具有自定义节点属性的节点，这些节点的名称和值与各自的模式匹配。通过在表单node.attr.attrname:attrvalue的配置文件中设置属性来配置自定义节点属性。
+
+节点过滤器按照给定的顺序运行，如果使用过滤器从集合中删除节点时，顺序很重要。例如_all，master：false表示除了符合主符号的节点之外的所有节点，但是master：false，_ all表示与_all相同，因为_all过滤器在master：false过滤器之后运行。
+
+# If no filters are given, the default is to select all nodes
+GET /_nodes
+# Explicitly select all nodes
+GET /_nodes/_all
+# Select just the local node
+GET /_nodes/_local
+# Select the elected master node
+GET /_nodes/_master
+# Select nodes by name, which can include wildcards
+GET /_nodes/node_name_goes_here
+GET /_nodes/node_name_goes_*
+# Select nodes by address, which can include wildcards
+GET /_nodes/10.0.0.3,10.0.0.4
+GET /_nodes/10.0.0.*
+# Select nodes by role
+GET /_nodes/_all,master:false
+GET /_nodes/data:true,ingest:true
+GET /_nodes/coordinating_only:true
+# Select nodes by custom attribute (e.g. with something like `node.attr.rack: 2` in the configuration file)
+GET /_nodes/rack:2
+GET /_nodes/ra*:2
+GET /_nodes/ra*:2*
+
+_cluster/health：显示集群的健康状态，也可以指定索引
+GET _cluster/health
+{
+  "cluster_name": "elscluster",
+  "status": "yellow",
+  "timed_out": false,
+  "number_of_nodes": 3,
+  "number_of_data_nodes": 3,
+  "active_primary_shards": 134,
+  "active_shards": 264,
+  "relocating_shards": 0,
+  "initializing_shards": 0,
+  "unassigned_shards": 5,
+  "delayed_unassigned_shards": 0,
+  "number_of_pending_tasks": 0,
+  "number_of_in_flight_fetch": 0,
+  "task_max_waiting_in_queue_millis": 0,
+  "active_shards_percent_as_number": 98.14126394052045
+}
+GET _cluster/health/bank
+{
+  "cluster_name": "elscluster",
+  "status": "green",
+  "timed_out": false,
+  "number_of_nodes": 3,
+  "number_of_data_nodes": 3,
+  "active_primary_shards": 5,
+  "active_shards": 10,
+  "relocating_shards": 0,
+  "initializing_shards": 0,
+  "unassigned_shards": 0,
+  "delayed_unassigned_shards": 0,
+  "number_of_pending_tasks": 0,
+  "number_of_in_flight_fetch": 0,
+  "task_max_waiting_in_queue_millis": 0,
+  "active_shards_percent_as_number": 100
+}
+集群健康状态是：绿色、黄色或红色。在分片级别，红色状态指示特定碎片没有在集群中分配，黄色表示分配了主碎片，但是没有副本，绿色表示分配了所有分片。索引级别状态由最差分片状态控制。集群状态由最差索引状态控制。
+
+GET /_cluster/health?wait_for_status=yellow&timeout=50s
+表示等待集群状态变成yellow，但最只等待50秒，若50秒仍然不是yellow状态，则返回当前的状态，若未到50秒就达到yellow状态，那么立即返回
+还可以接受以下参数
+level：控制返回信息的级别，值可为cluster(默认)、indices(每个索引的健康状态)、shards（每个分处的健康状态）
+wait_for_status：等到（除非配置了timeout参数）集群健康状态变为指定的状态或者比指定状态更好的状态green>yellow>red
+wait_for_no_relocating_shards：一个布尔值，控制是否等待（直到提供超时）群集没有分片重定位。默认为false，这意味着它不会等待重新定位分片。
+wait_for_no_initializing_shards：一个布尔值，控制是否等待（直到提供超时）群集没有分片初始化。默认为false，这意味着它不会等待重新定位分片。
+wait_for_active_shards：数字值，表示等待多少个活动的分片（主分片+副本分片）才返回，默认为0
+wait_for_nodes：数字值，表示等待直到指定个数的节点处于活动状态才返回，也支持>=N, <=N, >N 和 <N. 或者ge(N), le(N), gt(N) and lt(N)
+wait_for_events：可以为immediate, urgent, high, normal, low, languid，直到所有当前队列处理给定优先级的事件
+timeout：超时时间，默认30s
+master_timeout：一个基于时间的参数，用于控制如果主节点尚未被发现或断开连接，等待多长时间。如果没有提供，则使用与超时相同的值。
+local：如果true返回本地节点信息，并且不从主节点提供状态。默认：false
+
+_cluster/state: API允许获得整个集群的综合状态信息。默认情况下，集群状态请求被路由到主节点，以确保返回最新的集群状态。为了进行调试，可以通过向查询字符串添加local=true来检索特定节点本地的集群状态.
+由于返回的响应中内容过多，可以过滤只返回指定的信息，格式如下GET /_cluster/state/{metrics}/{indices}
+metrics可以是由逗号分隔的以下值：
+version：集群状态版本
+master_node：显示响应中选择的master_node部分
+nodes：显示响应中的node部分
+routing_table：显示响应中的routing_table部分，如果提供逗号分隔的索引列表，则返回的输出将只包含列出的索引对应的routing_table。
+metadata：显示响应中的metadata部分，如果提供逗号分隔的索引列表，则返回的输出将只包含列出的索引中的metadata。
+blocks：显示响应中的blocks部分
+例如
+GET /_cluster/state/metadata,routing_table/foo,bar   显示索引foo与bar中的metadata与routing_table部分
+GET /_cluster/state/_all/foo,bar                     显示索引foo与bar中所有的综合状态
+GET /_cluster/state/blocks                           只返回blocks部分
+
+/_cluster/stats:允许从集群范围的角度检索统计数据。API返回基本索引度量（碎片数、存储大小、内存使用）以及关于形成集群的当前节点的信息（数量、角色、os、jvm版本、内存使用、cpu和安装的插件）。
+GET /_cluster/stats?human&pretty 也可以使用节点过滤只返回指定的信息 GET /_cluster/stats/nodes/node1,node*,master:false
+
+
+/_cluster/pending_tasks:返回尚未执行的任何集群级别更改（例如，创建索引、更新映射、分配或失败碎片）的列表。这些任务与task API 报告的任务不同，task API包括周期性任务和用户发起的任务，例如节点统计、搜索查询或创建索引请求。但是，如果用户发起的任务（如create index命令）导致集群状态更新，则此任务的活动可能由task api和_cluster/pending_tasks报告
+
+/_cluster/reroute:命令允许对集群中各个分片的分配进行手动更改。例如，可以显式地将分片从一个节点移动到另一个节点，可以取消分配，并且可以显式地向特定节点分配未分配的分片。示例如下
+POST /_cluster/reroute
+{
+    "commands" : [
+        {
+            "move" : {
+                "index" : "test", "shard" : 0,   
+                "from_node" : "node1", "to_node" : "node2"
+            }
+        },
+        {
+          "allocate_replica" : {
+                "index" : "test", "shard" : 1,
+                "node" : "node3"
+          }
+        }
+    ]
+}
+重要的是要注意，在处理任何重新路由命令之后，Elasticsearch将正常地执行重新平衡（尊重诸如cluster.routing.rebalance.enable等设置的值），以便保持平衡状态。例如，如果请求的分配包括将一个碎片从node1移动到node2，那么这可能导致一个碎片从node2移动回node1，从而达到均衡。可以使用cluster.routing.allocation.enable设置将集群设置为禁用分配。如果禁用分配，那么将执行的唯一分配是使用reroute命令给出的显式分配，以及由于重新平衡而导致的后续分配。
+可以使用dry run模式（在请求Url中添加dry_run查询参数，或者通过在请求体中传递"dry_run": true ）。这将计算将reroute命令应用到当前集群状态的结果以及在应用了命令（以及重新平衡）之后返回结果集群状态，但是不会实际执行所请求的更改。如果请求Url中添加了explain参数，那么返回的结果中将包括为什么可以或者不可以执行.
+commands支持以下三个命令：
+move：将启动的分片从一个节点移动到另一个节点。有4个属性：索引index、分片编号shard、要从节点移动分片的from_node、以及要将分片移动到节点的to_node。
+cancel：取消分片的分配（或恢复）。属性：索引index、分片编号shard，以及node 取消分片分配的节点。这可以用于通过取消主分片中的现有副本并允许它们通过标准恢复过程重新初始化来强制它们重新同步。默认情况下，只能取消副本分片分配。如果需要取消主分片的分配，则._primary标志也必须包括在请求中。
+allocate_replica：有3个属性：索引index、分片编号shard以及要分配到哪个节点上node.
+
+分配失败重试：集群将尝试在结束未分配的分片之前，最多尝试index.allocation.max_retries 次（默认为5）。这种情形可能由结构问题引起，例如引用并非存在于所有节点上的stopwords文件的分析器。一旦问题被解决，可以通过使用?retry_failed URI查询参数，它将尝试对这些分片进行单个重试循环
+
+强制在有问题的情况下分配：
+还有两个命令可用于向节点分配主分片。但是，这些命令应该非常小心地使用，因为主分片分配通常由Elasticsearch完全自动处理。无法自动分配主分片的原因包括以下几点：1、创建了一个索引，但是没有分配的节点，2、在集群中的当前数据节点上找不到数据的最新分片副本。为了防止数据丢失，系统不会自动将过时的分片复制提升到主分片。以下两个命令是危险的，可能导致数据丢失。它们用于无法恢复原始数据并且集群管理员接受丢失的情况。要强调：如果执行这些命令，然后节点加入保存受影响分片副本的集群，那么新加入的节点上的副本将被删除或覆盖。
+allocate_stale_primary：将主分片分配到持有旧数据的节点上，属性：索引index、分片编号shard, 分配到哪个节点上node，需要将accept_data_loss设置为true.
+allocate_empty_primary：分配一个空的主分片到节点上，属性：索引index、分片编号shard, 分配到哪个节点上node。使用这个命令将完全丢失指定分片的数据，需要将accept_data_loss设置为true.
+
+/_cluster/settings：用于查看和更改集群范围内的设置，设置可以是持久的（重启后仍然有效）或者临时的（重启后失效）如
+PUT /_cluster/settings
+{
+    "persistent" : { 持久的
+        "indices.recovery.max_bytes_per_sec" : "50mb"
+    }
+}
+PUT /_cluster/settings?flat_settings=true
+{
+    "transient" : { 临时的
+        "indices.recovery.max_bytes_per_sec" : "20mb"
+    }
+}
+可以通过将值设置为null来重置持久或临时设置。如果重置了临时设置，则该配置将以：持久设置、配置文件中的设置、默认值。这个顺序设置值。
+PUT /_cluster/settings
+{
+    "transient" : {
+        ""indices.recovery.*" :  null  重置这些配置的值
+    }
+}
+持久配置的值生效顺序：临时设置值》持久设置值》配置文件中设置的值。
+最好使用API设置所有集群范围的设置，并且只对本地配置使用.icsearch.yml文件。通过这种方式，可以确保所有节点上的设置都是相同的。另一方面，如果偶然使用配置文件在不同的节点上定义不同的设置，则很难注意到这些差异。
+GET /_cluster/settings?include_defaults=true 查询集群设置
+
+
+/_cluster/allocation/explain：目的是为集群中的shard分配提供解释。对于未分配的分片，explain api提供了未分配分片的原因的解释。对于已分配的分片，explain api提供了一个解释，解释为什么分片保留在当前节点上，并且没有移动或重新平衡到另一个节点。当试图诊断分片未分配的原因，或者当您可能希望分片继续保留在当前节点上时，此API非常有用。
+GET /_cluster/allocation/explain
+{
+  "index": "myindex",  必填
+  "shard": 0,          必填
+  "primary": true      必填
+}
+还可以让ElasticSearch通过发送请求的空正文来解释它找到的第一个未分配的分片。
+通过将include-disk-info参数设置为true，可以返回群集信息服务收集到的有关磁盘使用情况和分片大小的信息。此外，如果要将所有考虑到影响最终决策中的决策包括在内，include_yes_decisions 参数设置为true将返回每个节点的所有决策包括yes决策。include-yes-u decisions的默认值为false，这将只包括响应中为no的决策。这通常是您想要的，因为no决策表明了为什么一个分片是未分配的或不能移动的
