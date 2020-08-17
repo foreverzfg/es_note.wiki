@@ -1,0 +1,151 @@
+Dubbo启动时qos-server can not bind localhost:22222错误解决
+
+Qos=Quality of Service，qos是Dubbo的在线运维命令，可以对服务进行动态的配置、控制及查询，Dubboo2.5.8新版本重构了telnet（telnet是从Dubbo2.0.5开始支持的）模块，提供了新的telnet命令支持，新版本的telnet端口与dubbo协议的端口是不同的端口，默认为22222，可以通过配置文件dubbo.properties修改。telnet 模块现在同时支持 http 协议和 telnet 协议，方便各种情况的使用。
+
+QoS提供了一些启动参数，来对启动进行配置，他们主要包括：
+
+参数	说明	默认值
+qosEnable	是否启动QoS	true
+qosPort	启动QoS绑定的端口	22222
+qosAcceptForeignIp	是否允许远程访问	false
+注意，从2.6.4/2.7.0开始，qosAcceptForeignIp默认配置改为false（拒绝远端主机发出的命令，只允许服务本机执行），如果qosAcceptForeignIp设置为true，有可能带来安全问题
+
+QoS参数可以通过如下方式进行配置
+
+JVM系统属性
+dubbo.properties
+XML方式
+Spring-boot自动装配方式
+其中，上述方式的优先顺序为JVM系统属性 > dubbo.properties > XML/Spring-boot自动装配方式。
+
+使用系统属性方式进行配置
+-Ddubbo.application.qos.enable=true
+-Ddubbo.application.qos.port=33333
+-Ddubbo.application.qos.accept.foreign.ip=false
+
+使用dubbo.properties文件进行配置
+在项目的src/main/resources目录下添加dubbo.properties文件，内容如下:
+
+dubbo.application.qos.enable=true
+dubbo.application.qos.port=33333
+dubbo.application.qos.accept.foreign.ip=false
+
+
+使用XML方法进行配置
+如果要通过XML配置响应的QoS相关的参数，可以进行如下配置：
+<dubbo:application name="demo-provider">
+    <dubbo:parameter key="qos.enable" value="true"/>
+    <dubbo:parameter key="qos.accept.foreign.ip" value="false"/>
+    <dubbo:parameter key="qos.port" value="33333"/>
+  </dubbo:application>
+
+
+使用spring-boot自动装配方式配置
+如果是spring-boot的应用，可以在application.properties或者application.yml上配置:
+
+dubbo.application.qosEnable=true
+dubbo.application.qosPort=33333
+dubbo.application.qosAcceptForeignIp=false
+
+
+Telnet命令使用介绍
+要使用Telnet命令的话，我们的provider或者consumer工程的pom文件中要添加commons-lang3的依赖，否则会无法使用并且控制台会报 如下异常
+
+
+<dependency>
+
+<groupId>org.apache.commons</groupId>
+
+<artifactId>commons-lang3</artifactId>
+
+<version>3.4</version>
+
+</dependency>
+
+
+
+help，ls，online，offline，quit。
+
+help 列出所有命令， help online：列出某个命令的使用方法
+
+quit 退出命令
+
+ls 列出消费者和提供者列表
+
+online 上线服务命令
+
+当使用延迟发布功能的时候(通过设置 com.alibaba.dubbo.config.AbstractServiceConfig#register 为 false)，后续需要上线的时候，可通过 Online 命令
+
+//上线所有服务
+dubbo>online
+OK
+ 
+//根据正则，上线部分服务
+
+
+常见使用场景：
+
+当线上的 QPS 比较高的时候，当刚重启机器的时候，由于没有进行JIT 预热或相关资源没有预热，可能会导致大量超时，这个时候，可通过分批发布服务，逐渐加大流量
+
+当由于某台机器由于某种原因，需要下线服务，然后又需要重新上线服务
+
+offline下线服务
+
+由于故障等原因，需要临时下线服务保持现场，可以使用 Offline 下线命令。
+
+//下线所有服务
+dubbo>offline
+OK
+ 
+//根据正则，下线部分服务
+dubbo>offline com.*
+OK
+
+
+
+
+
+1、dubbo节点、dubbo下面的接口、接口下面的providers、consumers、configurators、routers都是持久化节点
+
+2、providers和consumers下面的URL子节点是临时节点，这个其实就是运用了zookeeper的临时节点的特效，消费端订阅服务提供者的URL：当某个服务提供者出现宕机，则会从providers下面的临时子节点中消失，这个时候会通知订阅了这个服务的消费者自己已经挂掉了，你把你本地存储的可用的服务提供者列表更新一下，不要再调用我了；当增加服务提供者时，providers下面会增加临时子节点，这个时候会通知订阅了这个服务的消费者新增了服务提供者，你把你本地存储的可用的服务提供者列表进行更新，有新的服务提供者可供调用了。
+可以。消费者从ZK获取provider地址列表后，会在本地缓存一份。当ZK注册中心所有节点全部宕掉之后，消费者可以使用本地缓存的服务列表和provider进行通信。
+          ZK的意义在于为consumer和provider提供服务地址的发布/订阅服务，让消费者及时感知最新的服务列表，consumer真正调用provider是通过某种通信协议直接调用，并不依赖ZK。
+         所以当zookeeper宕机之后，不会影响消费者调用服务提供者，影响的是zookeeper宕机之后如果提供者有变动，增加或者减少，zk无法把变更通知推送给consumer，consumer会因为感知不到变更时间，不去拉取最新的服务列表，导致本地缓存的服务列表有可能过时的。
+
+
+zookeeper 与Eureka的区别是：Eureka需要消费客户端去服务端定时获取注册的服务，而zookeeper会主动通知消费者服务提供者的变更
+
+
+
+消费者启动时报Failed to check the status of the service……
+因为没有打到提供者提供的服务，可能的原因包括网络问题，还有一个就是消费者上指定的版本@Reference(version = "${demo.service.version}")与服务提供者提供的版本不一致@Service(version = "${demo.service.version}")
+
+
+
+1、在dubbo-monitor上对服务进行了unregister操作后，无论在dubbo-admin还是dubbo-monitor上都找不到该服务了，其他重启服务都不会显示，这时，可用dubbo的Qos进行上线操作
+<!-- 提供方应用信息，用于计算依赖关系 -->dubbo的服务提供者上配置
+<dubbo:application name="simple-provider" >
+    <dubbo:parameter key="qos.enable" value="true" />
+    <dubbo:parameter key="qos.accept.foreign.ip" value="true" />  支持外部IP访问2222
+    <dubbo:parameter key="qos.port" value="2222" />
+</dubbo:application>
+
+telnet 服务提供者的IP 2222
+然后ls命令会列出该IP上的服务与消费者信息，然后online  服务名（online com.zfg.service.SimpleService）
+这样就可以重新在dubbo-admin与dubbo-monitor上找到服务了。
+
+
+
+
+2、dubbo monitor chart无图解决方案
+  是否为启动了dubbo monitor而没有图表显示而苦恼？是否为有了图表但是却发现统计不了数据而烦躁。到底是谁在作祟呢？下面我们就来看看。 
+  当图表无法显示时，你要看看你的配置文件项dubbo.jetty.directory这个文件夹到底存不存在(还要查看对应的dubbo.charts.directory与dubbo.statistics.directory配置对的目录是否存在)，因为默认不会自动给你创建的。这个选项值的${user.home}到底是什么呢（就是执行启动脚本时的用户的主目录），启动monitor的时候日志里面有输出，这个就是我的user.home。 
+[05/05/15 01:50:07:007 CST] main INFO zookeeper.ZooKeeper: Client environment:user.home=D:\我的资料 
+  当然，你也可以设置为自己文件夹路径，不过最好不要带有中文或特殊字符。 
+  然后你去看看有没有monitor文件夹，没有自己创建一个。重启一下monitor是不是有图表了啊。 
+  可能这个时候你又发现没有数据，那是因为你的服务端或是消费端没有配置monitor监控（注意：是服务端和消费端都要配置），加上下面一行XML配置项就OK了。
+
+<dubbo:monitor protocol="registry"/>
+1
+  如果你只运行了provider,没有运行cosumer,那么图表统计信息是始终不会显示的。只有当有服务提供方及服务消费方同时存在，即存在信息流动时，统计图表信息才会显示出来。
+
