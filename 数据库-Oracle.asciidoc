@@ -1,0 +1,278 @@
+LINUX怎么远程连接ORACLE数据库
+sqlplus username/password@hostname：port/service_name
+
+
+
+Orlacle库181是好的
+进入时ays/sys  
+Connect as SystemDBA
+
+进入后就可以在181上创建用户了
+
+create user 用户名 identified by 密码;
+
+grant create session to 用户; --授予创建session权
+grant create table to 用户; --授予创建表的权限
+grant create view to 用户; --授予创建视图的权限
+grant create trigger to 用户; --授予创建触发器的权限
+grant create sequence to 用户; --授予创建序列的权限
+grant create procedure to 用户; --授予创建程序过程的权限
+grant unlimited tablespace to 用户; --授予使用表空间的权限
+grant resource to 用户;  --授予resource角色的权限
+grant dba to 用户; --授予dba角色的权限
+
+Oracle用户即使被赋予dba权限也不能执行存储过程，还要另外赋创建存储过程的权限
+grant create any table to 用户
+grant create any procedure to 用户
+
+查看所有用户
+select  from dba_users
+
+执行完成后，以新建的用户名、密码登录，就可以在上面执行数据库脚本了
+
+
+
+Oracle更改字符集
+a、切换到Oralce用户，
+sqlplus / as sysdba;
+b、查看当前字符集s
+select userenv('language') from dual;
+c、关闭数据库
+shutdown immediate
+
+
+
+Linux下停止Oracle服务
+
+10.116.28.144（root/Zxf118）
+
+
+1、A10117105:~ # su - oracle          //切换到Oracle服务
+2、oracle@A10117105:~> sqlplus /nolog   
+
+SQL*Plus: Release 10.2.0.1.0 - Production on 星期一 12月 23 20:17:46 2013
+
+Copyright (c) 1982, 2005, Oracle.  All rights reserved.
+
+3、SQL> conn / as sysdba            //连接
+已连接。
+4、SQL> shutdown immediate           //停业服务
+
+5、SQL> startup                       //启动ex
+
+6、SQL> exit                       退出sql控制台
+
+7、$ORACLE_HOME/bin /lsnrctl start //起动监听
+有时启动了监听，但客户端仍然连接不上。可能原因是$ORACLE_HOME/ network/admin/目录下的sqlnet.ora文件中的配置项
+NAMES.DIRECTORY_PATH= (TNSNAMES,ONAMES,HOSTNAME, EZCONNECT).这里面配置了些什么，就只能通过对应的方式连接，例如，如果没有HOSTNAME，那么客户端连接时主机字符串如果写成10.116.41.72:1521/zxin就不能连接
+另外如果文件中有tcp.validnode_checking=yes  tcp.invited_nodes=(ERPTEST.domain)还需要注释掉
+然后重启侦听：先停 $ORACLE_HOME/bin/lsnrctl stop        再启动$ORACLE_HOME/bin/lsnrctl start
+
+
+修改Oracle用户密码：以dba身份登录，然后
+alter user 要修改的用户名 identified by 新密码
+
+
+创建DBlink
+
+create database link trandata2 connect to  iagwm_aserver_V1_02_x_zxsmgwdb identified by iagwm_aserver_V1_02_x_zxsmgwdb using '10.116.28.146:1521/zxin'
+
+insert into var_info select * from var_info@trandata2
+select * from var_info@trandata2
+
+
+
+Linux下连接到数据库服务名
+1、进入Oracle目录
+
+cd $ORACLE_HOME
+
+2、查看10.116.40.136：1521/zxin使用的Tns
+cd $ORACLE_HOME//network/admin
+more tnsnames.ora
+
+ZXIN40136 =
+  (DESCRIPTION =
+    (ADDRESS = (PROTOCOL = TCP)(HOST = 10.116.40.136)(PORT = 1521))
+    (CONNECT_DATA =
+      (SERVER = DEDICATED)
+      (SERVICE_NAME = zxin)
+    )
+  )
+
+可以看到对应的tns 是zxin40136
+平时使用客户端连接时 输入的10.116.40.136:1521/zxin 可以替换为zxin40136(但是注意，这个tnsnames.ora必须是本地的tnsnames.ora文件里面配置的tns)
+
+
+
+
+
+
+
+
+所有用户表
+如果是用该用户登录使用以下语句：
+SELECT *
+FROM USER_TABLES;
+如果是用其他用户：
+SELECT *
+FROM ALL_TABLES WHERE OWNER='USER_NAME' 
+
+
+所有 表 all_tables
+
+
+select * from ecsi_user_info_excel union all select * from ecsi_user_info_excel@trandata2  
+
+union all 不会去重
+
+
+select * from ecsi_user_info_excel union  select * from ecsi_user_info_excel@trandata2  
+只是union 会去重
+
+
+本机Oracle 下面的几个密码都 是zfg123
+
+
+
+
+
+
+Oracle数据库表复制
+表不存在，创建表并复制值
+create table cr_user_bak as select * from cr_user
+表存在，复制值
+insert into detect_result_report_data select * from detect_result_report_data_bak
+
+查看某表占用空间大小
+select segment_name as table_name,bytes,bytes/1024 as kb,bytes/1024/1024 as mb from user_segments where segment_name='TB_SYSTEM_FLUX_RECORD'
+
+
+insert into cr_userext(name,id,userid,value)  select 'originalPwd',to_char(u.id),u.id,p.password from cr_user u,cr_password p where u.id = p.userid
+
+
+查看数据库表是否被锁住
+SELECT object_name, machine, s.sid, s.serial# 
+FROM gv$locked_object l, dba_objects o, gv$session s 
+WHERE l.object_id　= o.object_id 
+AND l.session_id = s.sid; 
+
+表被锁住后解锁 格式：
+alter system kill session 'SID,serial#'
+
+
+
+
+
+*  更改字符集步骤方法(WE8ISO8859P1 --> ZHS16GBK)            * 
+
+
+***************************************************************** 
+
+
+SQL> 
+
+将数据库启动到RESTRICTED模式下做字符集更改： 
+
+SQL> conn /as sysdba 
+
+Connected. 
+
+SQL> shutdown immediate; 
+
+Database closed. 
+
+Database dismounted. 
+
+ORACLE instance shut down. 
+
+SQL> startup mount 
+
+ORACLE instance started. 
+
+Total System Global Area  236000356 bytes 
+
+Fixed Size                   451684 bytes 
+
+Variable Size             201326592 bytes 
+
+Database Buffers           33554432 bytes 
+
+Redo Buffers                 667648 bytes 
+
+Database mounted. 
+
+SQL> ALTER SYSTEM ENABLE RESTRICTED SESSION; 
+
+System altered. 
+
+SQL> ALTER SYSTEM SET JOB_QUEUE_PROCESSES=0; 
+
+System altered. 
+
+SQL> ALTER SYSTEM SET AQ_TM_PROCESSES=0; 
+
+System altered. 
+
+SQL> alter database open; 
+
+Database altered. 
+
+SQL> ALTER DATABASE CHARACTER SET ZHS16GBK; 
+
+ALTER DATABASE CHARACTER SET ZHS16GBK 
+
+* 
+
+ERROR at line 1: 
+
+ORA-12712: new character set must be a superset of old character set 
+
+
+提示我们的字符集：新字符集必须为旧字符集的超集，这时我们可以跳过超集的检查做更改： 
+
+SQL> ALTER DATABASE character set INTERNAL_USE ZHS16GBK; 
+
+Database altered. 
+
+SQL> select * from v$nls_parameters; 
+
+略 
+
+19 rows selected. 
+
+重启检查是否更改完成： 
+
+SQL> shutdown immediate; 
+
+Database closed. 
+
+Database dismounted. 
+
+ORACLE instance shut down. 
+
+SQL> startup 
+
+ORACLE instance started. 
+
+Total System Global Area  236000356 bytes 
+
+Fixed Size                   451684 bytes 
+
+Variable Size             201326592 bytes 
+
+Database Buffers           33554432 bytes 
+
+Redo Buffers                 667648 bytes 
+
+Database mounted. 
+
+Database opened. 
+
+SQL> select * from v$nls_parameters; 
+
+略 
+
+19 rows selected. 
+
++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ 
