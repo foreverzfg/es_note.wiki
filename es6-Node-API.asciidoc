@@ -1,0 +1,60 @@
+
+/_nodes/stats:用于检索集群中一个或多个（或全部）节点统计信息，　默认情况下，返回所有统计数据。您可以通过组合任何indices, os, process, jvm, transport, http, fs, breaker and thread_poo来限制这一点。
+GET /_nodes/stats
+GET /_nodes/nodeId1,nodeId2/stats
+indices
+索引有关大小、文档计数、索引和删除时间、搜索时间、字段缓存大小、合并和刷新的统计数据
+fs
+文件系统信息、数据路径、可用磁盘空间、读/写状态
+http
+HTTP 连接信息
+jvm
+JVM统计数据、内存池信息、垃圾收集、缓冲池、加载/卸载类的数量
+os
+操作系统统计，平均负载，mem，swap  
+process
+进程统计，内存消耗、CPU使用、打开文件描述符
+thread_pool
+关于每个线程池的统计数据，包括当前大小、队列和拒绝的任务
+transport
+集群通信中发送和接收字节的传输统计信息
+breaker
+字段数据断路器统计
+discovery
+Statistics about the discovery 
+ingest
+Statistics about ingest preprocessing 
+
+
+
+例如GET /_nodes/stats/os,process
+GET /_nodes/10.0.0.1/stats/process    # return just process for node with IP address 10.0.0.1
+
+
+_node:允许检索一个或多个（或所有）集群节点信息。It also allows to get only information on settings, os, process, jvm, thread_pool, transport, http, plugins, ingest and indices
+GET /_nodes
+GET /_nodes/nodeId1,nodeId2
+GET /_nodes/nodeId1,nodeId2/jvm,process    # return just jvm and process of only nodeId1 and nodeId2
+GET /_nodes/plugins
+
+
+_nodes/usage:允许检索关于每个节点使用特性的信息。
+GET _nodes/usage
+GET _nodes/nodeId1,nodeId2/usage
+
+GET /_remote/info:检索所有配置的远程集群信息。
+
+_nodes/hot_threads:生成集群中每个选定节点上的热线程的细分情况
+GET /_nodes/hot_threads
+GET /_nodes/nodeId1,nodeId2/hot_threads
+可以传递以下参数：
+threads
+要提供的热线程数，默认为3。
+interval
+执行线程第二次采样的间隔。默认为500ms。
+type
+要采样的类型默认为CPU，但支持wait和block以查看处于wait或block状态的热线程。
+ignore_idle_threads
+如果为真，则筛选出已知的空闲线程（例如，在套接字选择中等待，或从空队列中获取任务）。默认为true。
+
+
