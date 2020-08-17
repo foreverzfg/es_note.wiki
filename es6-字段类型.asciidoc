@@ -1,0 +1,1591 @@
+字符串（text and keyword）数字类型（long, integer, short, byte, double, float, half_float, scaled_float ）、日期（date）、Boolean（boolean）、二进制（binary）、范围（integer_range, float_range, long_range, double_range, date_range ）、数组、对象（单个JSON对象的对象）、嵌套（JSon对象数组）、地理（geo_point、geo_shape ）、IP（ip for IPv4 and IPv6 ）、Token Count(token_count to count the number of tokens in a string )、mapper-murmur3（murmur3 to compute hashes of values at index-time and store them in the index ）、mapper-annotated-text（annotated-text to index text containing special markup (typically used for identifying named entities) ）、Percolator type（Accepts queries from the query-dsl ）、join datatype（Defines parent/child relation for documents within the same index ）、Alias datatype（Defines an alias to an existing field. ）、Multi-fields（为不同目的以不同方式索引相同字段通常很有用。 例如，字符串字段可以被索引为用于全文搜索的文本字段，以及用于排序或聚合的关键字字段。 或者，您可以使用标准分析器，英语分析器和法语分析器索引字符串字段。多数的数据类型通过fields参数支持Multi-fields）
+
+
+Alias datatype :别名映射定义索引中字段的备用名称。 别名可用于代替搜索请求中的目标字段，以及选择其他API（如字段功能）。搜索请求的几乎所有组件都接受字段别名。 特别是，别名可用于查询，聚合和排序字段，以及请求docvalue_fields，stored_fields，建议和突出显示时。 访问字段值时，脚本还支持别名.在搜索请求的某些部分以及请求字段功能时，可以提供字段通配符模式。 在这些情况下，除了具体字段之外，通配符模式还将匹配字段别.
+别名限制：字段别名的目标必须是具体的字段，不能是一个对象或者另外一个字段别名；目标字段必须在别名创建时就存在；如果定义了嵌套对象，则字段别名必须与其目标具有相同的嵌套范围。不支持使用别名向字段写入数据，尝试在索引或更新请求中使用别名将导致失败。 同样，别名不能用作copy_to的目标或多字段。
+PUT trips
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "distance": {
+          "type": "long"
+        },
+        "route_length_miles": {
+          "type": "alias",
+          "path": "distance" // 
+        },
+        "transit_mode": {
+          "type": "keyword"
+        }
+      }
+    }
+  }
+}
+Because alias names are not present in the document source, aliases cannot be used when performing source filtering. For example, the following request will return an empty result for _source
+GET /_search
+{
+  "query" : {
+    "match_all": {}
+  },
+  "_source": "route_length_miles"
+}
+Currently only the search and field capabilities APIs will accept and resolve field aliases. Other APIs that accept field names, such as term vectors, cannot be used with field aliases.
+Finally, some queries, such as terms, geo_shape, and more_like_this, allow for fetching query information from an indexed document. Because field aliases aren’t supported when fetching documents, the part of the query that specifies the lookup path cannot refer to a field by its alias.
+
+Array datatype ：在Elasticsearch中，没有专用的数组类型。 默认情况下，任何字段都可以包含零个或多个值，但是，数组中的所有值必须具有相同的数据类型。 例如：
+an array of strings: [ "one", "two" ] 
+an array of integers: [ 1, 2 ] 
+an array of arrays: [ 1, [ 2, 3 ]] which is the equivalent of [ 1, 2, 3 ] 
+an array of objects: [ { "name": "Mary", "age": 12 }, { "name": "John", "age": 10 }] 
+动态添加字段时，数组中的第一个值确定字段类型。 所有后续值必须具有相同的数据类型，或者必须至少可以将后续值强制转换为相同的数据类型。包含不同类型值的数组是不支持的，如[ 10, "some string" ]。An array may contain null values, which are either replaced by the configured null_value or skipped entirely. An empty array [] is treated as a missing field — a field with no values.
+
+Binary datatype ：二进制类型接受二进制值作为Base64编码的字符串。 默认情况下不存储该字段，并且不可搜索：
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "name": {
+          "type": "text"
+        },
+        "blob": {
+          "type": "binary"
+        }
+      }
+    }
+  }
+}
+
+PUT my_index/_doc/1
+{
+  "name": "Some binary blob",
+  "blob": "U29tZSBiaW5hcnkgYmxvYg==" 
+}
+二进制字段还支持以下选项:
+doc_values :该字段是否应以column-stride方式存储在磁盘上，以便以后可以用于排序，聚合或脚本编写？ 接受true或false（默认值false）。
+store :Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default). 
+
+Range datatypes :
+integer_range 
+A range of signed 32-bit integers with a minimum value of -231 and maximum of 231-1. 
+float_range 
+A range of single-precision 32-bit IEEE 754 floating point values. 
+long_range 
+A range of signed 64-bit integers with a minimum value of -263 and maximum of 263-1. 
+double_range 
+A range of double-precision 64-bit IEEE 754 floating point values. 
+date_range 
+A range of date values represented as unsigned 64-bit integer milliseconds elapsed since system epoch. 
+ip_range 
+A range of ip values supporting either IPv4 or IPv6 (or mixed) addresses. 
+
+
+
+PUT range_index
+{
+  "settings": {
+    "number_of_shards": 2
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "expected_attendees": {
+          "type": "integer_range"
+        },
+        "time_frame": {
+          "type": "date_range",   支持的模式如formmat定义
+          "format": "yyyy-MM-dd HH:mm:ss||yyyy-MM-dd||epoch_millis"
+        }
+      }
+    }
+  }
+}
+
+
+PUT range_index/_doc/1?refresh
+{
+  "expected_attendees" : { 
+    "gte" : 10,
+    "lte" : 20
+  },
+  "time_frame" : { 
+    "gte" : "2015-10-31 12:00:00", 
+    "lte" : "2015-11-01"
+  }
+}
+在integer_range类型的字段上查询
+GET range_index/_search
+{
+  "query" : {
+    "term" : {
+      "expected_attendees" : {
+        "value": 12
+      }
+    }
+  }
+}
+响应如下
+"hits" : [
+      {
+        "_index" : "range_index",
+        "_type" : "_doc",
+        "_id" : "1",
+        "_score" : 1.0,
+        "_source" : {
+          "expected_attendees" : {
+            "gte" : 10, "lte" : 20
+          },
+          "time_frame" : {
+            "gte" : "2015-10-31 12:00:00", "lte" : "2015-11-01"
+          }
+        }
+      }
+    ]
+
+在date_range 字段上查询
+GET range_index/_search
+{
+  "query" : {
+    "range" : {
+      "time_frame" : { 
+        "gte" : "2015-10-31",
+        "lte" : "2015-11-01",
+        "relation" : "within"   支持的值有within, contains,intersects（默认）
+      }
+    }
+  }
+}
+响应同上
+对于ip_range类型的字段字段
+PUT range_index/_mapping/_doc
+{
+  "properties": {
+    "ip_whitelist": {
+      "type": "ip_range"
+    }
+  }
+}
+
+PUT range_index/_doc/2
+{
+  "ip_whitelist" : "192.168.0.0/16"
+}
+
+范围类型的字段还支持以下参数
+coerce ：尝试将字符串转换为数字并截断小数部分。默认为true
+boost ：映射字段级提升。 接受浮点数，默认为1.0。
+index ：字段是否可被搜索，默认为true
+store ：字段值是否应与_source字段分开存储和检索。 默认值false。
+
+
+
+Boolean datatype :布尔字段接受 true和false，但也可以接受被解释为true或false的字符串：“ture" "false"
+ PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "is_published": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_doc/1
+{
+  "is_published": "true"   解释为true的字符串
+}
+
+GET my_index/_search
+{
+  "query": {
+    "term": {
+      "is_published": true 
+    }
+  }
+}
+
+boolean类型的字段聚合时，key的值为1和0，key_as_string的值为“true”和"false"
+GET my_index/_search
+{
+  "aggs": {
+    "publish_state": {
+      "terms": {
+        "field": "is_published"
+      }
+    }
+  },
+  "script_fields": {
+    "is_published": {
+      "script": {
+        "lang": "painless",
+        "source": "doc['is_published'].value"
+      }
+    }
+  }
+}
+
+
+Boolean类型的字段还支持以下参数
+boost
+Mapping field-level query time boosting. Accepts a floating point number, defaults to 1.0. 
+doc_values
+Should the field be stored on disk in a column-stride fashion, so that it can later be used for sorting, aggregations, or scripting? Accepts true (default) or false. 
+index
+Should the field be searchable? Accepts true (default) and false. 
+null_value
+Accepts any of the true or false values listed above. The value is substituted for any explicit null values. Defaults to null, which means the field is treated as missing. 
+用当字段的值为空时（被认为缺失此字段），可用null_value属性指定的值替换空值，
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default).  字段值是否应与_source字段分开存储和检索。 默认值false。
+
+
+Date datatype：Elasticsearch中的日期可以是：     包含格式化日期的字符串 “2015-01-01”或“2015/01/01 12:10:30”。     一个代表毫秒纪元以来的长整形数字、     表示自纪元以来秒数的整数。在内部，日期转换为UTC（如果指定了时区）并存储为表示自纪元以来毫秒的长整形数。日期查询在内部转换为此长整形数表示的范围查询，聚合和存储字段的结果将转换回字符串，具体取决于与字段关联的日期格式。多个时间将始终被视为字符串，即使它们最初在JSON文档中作为long提供。日期格式可以自定义，如果没有指定，将使用默认的，这意味着它将接受带有可选时间格式的日期，这些时间格式符合strict_date_optional_time支持的格式或自纪元以来的毫秒数。
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "date": {
+          "type": "date"     日期类型，未 指定格式
+        }
+      }
+    }
+  }
+}
+
+PUT my_index/_doc/1
+{ "date": "2015-01-01" } 
+
+PUT my_index/_doc/2
+{ "date": "2015-01-01T12:10:30Z" } 
+
+PUT my_index/_doc/3
+{ "date": 1420070400001 } 
+
+GET my_index/_search
+{
+  "sort": { "date": "asc"}    sore字段将返回自纪元以来的毫秒数
+}
+响应如下
+ {
+        "_index": "my_index",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": null,
+        "_source": {
+          "date": "2015-01-01"
+        },
+        "sort": [
+          1420070400000
+        ]
+      },
+      {
+        "_index": "my_index",
+        "_type": "_doc",
+        "_id": "3",
+        "_score": null,
+        "_source": {
+          "date": 1420070400001
+        },
+        "sort": [
+          1420070400001
+        ]
+      },
+      {
+        "_index": "my_index",
+        "_type": "_doc",
+        "_id": "2",
+        "_score": null,
+        "_source": {
+          "date": "2015-01-01T12:10:30Z"
+        },
+        "sort": [
+          1420114230000
+        ]
+      }
+
+    "properties": {
+        "date": {
+          "type":   "date",
+          "format": "yyyy-MM-dd HH:mm:ss||yyyy-MM-dd||epoch_millis"
+        }
+      }
+日期字段的format属性可以指定多种格式，用||分隔多。 将依次尝试每种格式，直到找到匹配的格式。 The first format will be used to convert the milliseconds-since-the-epoch value back into a string.
+
+日期类型的字段支持以下参数
+boost
+Mapping field-level query time boosting. Accepts a floating point number, defaults to 1.0. 
+doc_values
+Should the field be stored on disk in a column-stride fashion, so that it can later be used for sorting, aggregations, or scripting? Accepts true (default) or false. 
+format
+The date format(s) that can be parsed. Defaults to strict_date_optional_time||epoch_millis. 
+locale 
+The locale to use when parsing dates since months do not have the same names and/or abbreviations in all languages. The default is the ROOT locale, 
+ignore_malformed
+If true, malformed numbers are ignored. If false (default), malformed numbers throw an exception and reject the whole document. 如果为true则忽略格式错误的数字，如果为false（默认）则格式错误的数字会抛出异常并拒绝整个文档
+
+index
+Should the field be searchable? Accepts true (default) and false. 
+null_value
+Accepts a date value in one of the configured format's as the field which is substituted for any explicit null values. Defaults to null, which means the field is treated as missing. 
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default). 
+
+
+
+Geo-point datatype ：geo_point类型的字段接受纬度 - 经度（latitude-longitude）对，可以被用于：查询位置一个地理范围内或多边形内或某一地理中心点特定距离内的地理点；通过地理位置或距离中心点的距离来聚合文档、    将距离整合到文档的相关性分数中、     按距离对文件进行排序。有四种方式指定geo_point类型的值。
+1、"location": {    Geo-point expressed as an object, with lat and lon keys.
+    "lat": 41.12,
+    "lon": -71.34
+  }
+2、"location": "41.12,-71.34"      Geo-point expressed as a string with the format: "lat,lon"
+
+3、"location": "drm3btev3e86"     Geo-point expressed as a geohash
+
+4、"location": [ -71.34, 41.12 ]   Geo-point expressed as an array with the format: [ lon, lat] 
+
+GET my_index/_search
+{
+  "query": {
+    "geo_bounding_box": { A geo-bounding box query which finds all geo-points that fall inside the box. 
+      "location": {
+        "top_left": {
+          "lat": 42,
+          "lon": -72
+        },
+        "bottom_right": {
+          "lat": 40,
+          "lon": -74
+        }
+      }
+    }
+  }
+}
+
+geo_point类型字段支持参数：
+ignore_malformed
+If true, malformed geo-points are ignored. If false (default), malformed geo-points throw an exception and reject the whole document. 
+ignore_z_value 
+If true (default) three dimension points will be accepted (stored in source) but only latitude and longitude values will be indexed; the third dimension is ignored. If false, geo-points containing any more than latitude and longitude (two dimensions) values throw an exception and reject the whole document. 
+默认为true,接受三个维度点（stored in source），但仅索引纬度和经度值; 第三个维度被忽略了。 如果为false，则包含任何超过纬度和经度（二维）值的地理点会抛出异常并拒绝整个文档
+null_value
+Accepts an geopoint value which is substituted for any explicit null values. Defaults to null, which means the field is treated as missing. 
+
+
+脚本访问geo_ponit：在脚本中访问geo_ponit的值时，该值将作为GeoPoint对象返回，该对象允许分别访问.lat和.lon值：
+def geopoint = doc['location'].value;
+def lat      = geopoint.lat;
+def lon      = geopoint.lon;
+但出于性能原因，直接访问lat/lon更好
+def lat      = doc['location'].lat;
+def lon      = doc['location'].lon;
+
+
+Geo-Shape datatype ：geo_shape数据类型有助于使用任意地理形状（如矩形和多边形）进行索引和搜索。 当被索引的数据或正在执行的查询包含除了点之外的形状时，应该使用它。geo_shape映射将geo_json几何对象映射到geo_shape类型。 要启用它，用户必须将字段显式映射到geo_shape类型。
+映射时支持的选项
+tree
+要使用的PrefixTree实现的名称：GeohashPrefixTree的geohash和QuadPrefixTree的quadtree。
+默认geohash
+precision
+可以使用此参数代替tree_levels为tree_levels参数设置适当的值。 该值指定所需的精度，Elasticsearch将计算最佳的tree_levels值以保证此精度。 该值应为数字，后跟可选的距离单位。 有效距离单位包括：in（ inch）, yd（yard）, mi（miles）, km（kilometers）, m（meters）, cm（centimeters）, mm（millimeters）
+meters
+tree_levels
+PrefixTree使用的最大层数。 这可用于控制形状表示的精度，从而控制索引的词项数。 默认为所选PrefixTree实现的默认值。由于此参数要求对底层实现有一定程度的了解，因此用户可以改用precision参数。但是，ElasticSearch只在内部使用tree_levels参数，这是通过映射API返回的，即使使用了precision参数。
+50m
+strategy
+strategy参数定义了如何在索引和搜索时表示形状的方法。它还影响可用的功能，因此建议让ElasticSearch自动设置此参数。有两种可用的策略：recursive （递归）和term（词项）。term策略仅支持点类型（points_only参数将自动设置为true），而recursive策略支持所有形状类型。
+recursive
+distance_error_pct
+用作对prefixtree的提示，提示它应该有多精确。默认为0.025（2.5%），最大支持值为0.5。如果明确定义了precision或tree_level定义，则此值将默认为0。这保证了映射中定义的级别的空间精度，为了提高索引性能（以查询准确性为代价），明确定义tree_level或precision以及合理的distance_error_pct，注意大型形状将具有更大的误报。
+0.025
+orientation
+（可选）定义如何解释多边形/多边形的顶点顺序。 此参数定义两个坐标系规则之一（左边系或右边系），每个规则可以用三种不同的方式指定。 1.右边系取值：right，ccw，counterclockwise(逆时针)，2。右边系规则：left，cw，clockwise(顺时针)。 默认方向为逆时针方向）符合OGC标准，该标准以逆时针顺序定义外环顶点，内环（顶点）以顺时针顺序排列。 在geo_shape映射中设置此参数会显式设置geo_shape字段的坐标列表的顶点顺序，但可以在每个单独的GeoJSON或WKT文档中重写
+ccw
+points_only
+将此选项设置为true（默认为false）则表示geo_shape 类型的字段只有geo_point数据（注意：尚不支持多点）。当已知只对点进行索引时，这将优化geohash和quatree的索引和搜索性能。目前，geo_shape查询无法在geo_point字段类型上执行，此选项通过提高geo_shape字段的点性能来弥补差距，以便geo_shape查询在仅点字段上是最佳的。
+false
+ignore_malformed
+如果为true，则忽略格式错误的GeoJSON或WKT形状。 如果为false（默认），格式错误的GeoJSON和WKT形状会抛出异常并拒绝整个文档。
+false
+ignore_z_value
+默认为true,接受三个维度点（stored in source），但仅索引纬度和经度值; 第三个维度被忽略了。 如果为false，则包含任何超过纬度和经度（二维）值的地理点会抛出异常并拒绝整个文档
+true
+
+
+
+
+
+
+
+
+Prefix trees ：为了有效地表示索引中的形状，使用PrefixTree的实现将形状转换为表示网格方块（通常称为“栅格”）的一系列散列。 树的概念来自于PrefixTree使用多个网格层这一事实，每个网格层都具有越来越高的精度来表示地球。 这可以被认为是在更高的缩放级别上增加地图或图像的细节水平。有两种实现
+GeohashPrefixTree ：使用geohashes作为网格方块。 Geohashes是纬度和经度交错位的base32编码字符串。 因此哈希越长，它就越精确。 添加到geohash的每个字符代表另一个树级别，并为geohash添加5位精度。 geohash表示矩形区域，并具有32个子矩形。 Elasticsearch中的最大级别数为24。
+QuadPrefixTree ：使用四叉树作为网格方块。 与geohash类似，四叉树交错纬度和经度的位，结果散列是一个位集。 四叉树中的树级表示该位组中的2位，每个坐标一个。 Elasticsearch中四叉树的最大级别为50。
+PrefixTree 的实现依赖于将所提供的形状分解为近似网格方格的空间策略。每一个策略回答如下：What type of Shapes can be indexed? What types of Query Operations and Shapes can be used? Does it support more than one Shape per field? 。提供了两种策略
+Strategy
+支持的形状
+支持的查询
+Multiple Shapes
+recursive
+All
+INTERSECTS, DISJOINT, WITHIN, CONTAINS
+Yes
+term
+point
+INTERSECTS
+Yes
+
+Geo_shape不提供100％的准确性，并且根据它的配置方式，它可能会为INTERSECTS，WITHIN和CONTAINS查询返回一些误报，并为DISJOINT查询返回一些误报。 为了缓解这种情况，为tree_levels参数选择合适的值并相应地调整预期非常重要。 例如，一个点可能在特定网格单元的边界附近，因此可能与仅与其旁边的单元匹配的查询不匹配 - 即使该形状非常接近该点。
+Elasticsearch使用PrefixTree中的路径作为索引和查询中的词项。 级别越高（因此精度越高），生成的术语越多。 当然，计算词项、将它们保存在内存中、存储在磁盘上都需要付出代价。 特别是对于更高的树级别，即使数据量适中，索引也会变得非常大。 大而复杂的多边形可以在更高的树级别占用大量空间。 哪种设置是正确的取决于使用场景。 通常，根据索引大小和查询性能来衡量。PrefixTree的两种实现是对索引大小与精度的折衷。
+形状的表示可用GeoJSON 或者Well-Known Text (WKT) 格式，每种对应的表示如下
+GeoJSON Type
+WKT Type 
+Elasticsearch Type
+描述
+Point
+POINT
+point
+单个地理坐标点，Elasticsearch 只使用WGS-84坐标
+LineString
+LINESTRING
+linestring
+给两个或多个点的任意线
+Polygon
+POLYGON
+polygon
+一个闭合的多边形，其第一个和最后一个点必须相同，因此需要n + 1个顶点来创建一个n边多边形，因此至少需要4个点（三角形）
+MultiPoint
+MULTIPOINT
+multipoint
+一系列未连接但可能相关的点。
+MultiLineString
+MULTILINESTRING
+multilinestring
+linestring数组
+MultiPolygon
+MULTIPOLYGON
+multipolygon
+多边形数组
+GeometryCollection
+GEOMETRYCOLLECTION
+geometrycollection
+一种类似于multi*形状的geojson形状，但多个类型可以共存（例如点和线串）。
+N/A
+BBOX
+envelope
+通过仅指定左上角和右下角指定的边界矩形。
+N/A
+N/A
+circle
+由中心点和半径指定的圆，单位为默认值METERS。
+所有的类型中，必须指定type与coordinates 字段。在GeoJSON、WKT、Elasticsearch中，正确的坐标顺序是坐标数组中的经度，纬度（X，Y）。 这与通常使用口语纬度，经度（Y，X）的许多地理空间API（例如，Google地图）不同。由于形状的复杂输入结构和索引表示，目前无法对形状进行排序或直接检索其字段。 geo_shape值只能通过_source字段检索。
+
+
+
+
+
+PUT /example
+{
+    "mappings": {
+        "doc": {
+            "properties": {
+                "location": {
+                    "type": "geo_shape", 
+                    "tree": "quadtree",   
+                    "precision": "100m"  精度为100米，Elasticsearch 将翻译成tree_levels 的值为20
+                }
+            }
+        }
+    }
+}
+
+point in GeoJSON
+POST /example/doc
+{
+    "location" : {
+        "type" : "point",
+        "coordinates" : [-77.03653, 38.897676]    经度、纬度
+    }
+}
+point in WKT:
+POST /example/doc
+{
+    "location" : "POINT (-77.03653 38.897676)"
+}
+LineString ：A linestring defined by an array of two or more positions. By specifying only two points, the linestring will represent a straight line. Specifying more than two points creates an arbitrary path任意路径
+LineString in GeoJSON：
+POST /example/doc
+{
+    "location" : {
+        "type" : "linestring",
+        "coordinates" : [[-77.03653, 38.897676], [-77.009051, 38.889939]]
+    }
+}
+LineString in WKT:
+POST /example/doc
+{
+    "location" : "LINESTRING (-77.03653 38.897676, -77.009051 38.889939)"
+}
+
+Polygone ：A polygon is defined by a list of a list of points. The first and last points in each (outer) list must be the same (the polygon must be closed)
+Polygon in GeoJSON
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "coordinates" : [
+            [ [100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0] ]
+        ]
+    }
+}
+Polygon in WKT
+POST /example/doc
+{
+    "location" : "POLYGON ((100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0, 100.0 0.0))"
+}
+若有两组坐标，那么第一组代表外边界，另一组代表内边界（一个洞）（如果第一组代码的多边形小于第二组代表的多边形呢？会不会出错--会出错invalid_shape_exception: Invalid shape: Hole is not within polygon"）
+a polygon with a hole
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "coordinates" : [
+            [ [100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0] ],
+            [ [100.2, 0.2], [100.8, 0.2], [100.8, 0.8], [100.2, 0.8], [100.2, 0.2] ]
+        ]
+    }
+}
+
+a Polygon with a hole in WKT:
+POST /example/doc
+{
+    "location" : "POLYGON ((100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0, 100.0 0.0), (100.2 0.2, 100.8 0.2, 100.8 0.8, 100.2 0.8, 100.2 0.2))"
+}
+重要：WKT不强制执行顶点的特定顺序，因此日期线和极点周围的模糊多边形是可能的thus ambiguous polygons around the dateline and poles are possible。 GeoJSON要求外部多边形必须是逆时针方向，内部形状必须是顺时针方向，这与顶点排序的Open Geospatial Consortium（OGC）简单特征访问规范一致。Elasticsearch接受顺时针和逆时针多边形，如果它们看起来不穿过日期线（即它们交叉的经度小于180°），但是对于穿过日期线的多边形（or for other polygons wider than 180°），Elasticsearch需要顶点排序 遵守OGC和GeoJSON规范。 否则，可能会创建一个非预期的多边形，并返回意外的查询/过滤结果。
+
+以下提供了模糊多边形的示例。 Elasticsearch将应用GeoJSON标准来消除歧义，从而产生跨越日期线的多边形。
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "coordinates" : [
+            [ [-177.0, 10.0], [176.0, 15.0], [172.0, 0.0], [176.0, -15.0], [-177.0, -10.0], [-177.0, 10.0] ],
+            [ [178.2, 8.2], [-178.8, 8.2], [-180.8, -8.8], [178.2, 8.8] ]
+        ]
+    }
+}
+设置geo_shape映射时可以定义orientation参数。 用来定义映射的geo_shape字段上的坐标列表的顶点顺序。 它也可以在每个文档上指定。 以下是覆盖文档方向的示例：
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "orientation" : "clockwise",  顺时针
+        "coordinates" : [
+            [ [100.0, 0.0], [100.0, 1.0], [101.0, 1.0], [101.0, 0.0], [100.0, 0.0] ]
+        ]
+    }
+}
+
+MultiPoint ：一系列的点
+a list of geojson points:
+POST /example/doc
+{
+    "location" : {
+        "type" : "multipoint",
+        "coordinates" : [
+            [102.0, 2.0], [103.0, 2.0]  经度-纬度
+        ]
+    }
+}
+a list of WKT points:
+POST /example/doc
+{
+    "location" : "MULTIPOINT (102.0 2.0, 103.0 2.0)"
+}
+
+MultiLineString ：
+a list of geojson linestrings:
+POST /example/doc
+{
+    "location" : {
+        "type" : "multilinestring",
+        "coordinates" : [
+            [ [102.0, 2.0], [103.0, 2.0], [103.0, 3.0], [102.0, 3.0] ],
+            [ [100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0] ],
+            [ [100.2, 0.2], [100.8, 0.2], [100.8, 0.8], [100.2, 0.8] ]
+        ]
+    }
+}
+
+a list of WKT linestrings:
+POST /example/doc
+{
+    "location" : "MULTILINESTRING ((102.0 2.0, 103.0 2.0, 103.0 3.0, 102.0 3.0), (100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0), (100.2 0.2, 100.8 0.2, 100.8 0.8, 100.2 0.8))"
+}
+
+MultiPolygon ：
+a list of geojson polygons (second polygon contains a hole)
+POST /example/doc
+{
+    "location" : {
+        "type" : "multipolygon",
+        "coordinates" : [
+            [ [[102.0, 2.0], [103.0, 2.0], [103.0, 3.0], [102.0, 3.0], [102.0, 2.0]] ],
+
+            [ [[100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0]],
+              [[100.2, 0.2], [100.8, 0.2], [100.8, 0.8], [100.2, 0.8], [100.2, 0.2]] ]
+        ]
+    }
+}
+of a list of WKT polygons (second polygon contains a hole)
+POST /example/doc
+{
+    "location" : "MULTIPOLYGON (((102.0 2.0, 103.0 2.0, 103.0 3.0, 102.0 3.0, 102.0 2.0)), ((100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0, 100.0 0.0), (100.2 0.2, 100.8 0.2, 100.8 0.8, 100.2 0.8, 100.2 0.2)))"
+}
+
+Geometry Collection ：
+a collection of geojson geometry objects:
+POST /example/doc
+{
+    "location" : {
+        "type": "geometrycollection", 包含不同的地理形状
+        "geometries": [
+            {
+                "type": "point",
+                "coordinates": [100.0, 0.0]
+            },
+            {
+                "type": "linestring",
+                "coordinates": [ [101.0, 0.0], [102.0, 1.0] ]
+            }
+        ]
+    }
+}
+
+of a collection of WKT geometry objects:
+POST /example/doc
+{
+    "location" : "GEOMETRYCOLLECTION (POINT (100.0 0.0), LINESTRING (101.0 0.0, 102.0 1.0))"
+}
+
+Envelope ：使用形状左上角和右下角的坐标，表示格式中的边界矩形
+POST /example/doc
+{
+    "location" : {
+        "type" : "envelope",
+        "coordinates" : [ [100.0, 1.0], [101.0, 0.0] ]
+    }
+}
+of an envelope using the WKT BBOX format:  WKT specification expects the following order: minLon, maxLon, maxLat, minLat.
+POST /example/doc
+{
+    "location" : "BBOX (100.0, 102.0, 2.0, 0.0)"
+}
+
+Circle ：它由一个半径的中心点组成
+POST /example/doc
+{
+    "location" : {
+        "type" : "circle",
+        "coordinates" : [101.0, 1.0],
+        "radius" : "100m"  如果没有指定单位，默认为m
+    }
+}
+
+IP datatype :可以索引、存储IPV4和IPV6
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "ip_addr": {
+          "type": "ip"
+        }
+      }
+    }
+  }
+}
+
+PUT my_index/_doc/1
+{
+  "ip_addr": "192.168.1.1"
+}
+
+GET my_index/_search
+{
+  "query": {
+    "term": {
+      "ip_addr": "192.168.0.0/16"   [ip_address]/[prefix_length]
+    }
+  }
+}
+
+GET my_index/_search
+{
+  "query": {
+    "term": {
+      "ip_addr": "2001:db8::/48"
+    }
+  }
+}
+还要注意冒号是query_string查询的特殊字符，因此需要转义ipv6地址。 最简单的方法是在搜索值周围加上引号：
+GET my_index/_search
+{
+  "query": {
+    "query_string" : {
+      "query": "ip_addr:\"2001:db8::/48\""
+    }
+  }
+}
+ip类型字段映射时支持的选项
+boost
+Mapping field-level query time boosting. Accepts a floating point number, defaults to 1.0. 
+doc_values
+Should the field be stored on disk in a column-stride fashion, so that it can later be used for sorting, aggregations, or scripting? Accepts true (default) or false. 
+index
+Should the field be searchable? Accepts true (default) and false. 
+null_value
+Accepts an IPv4 value which is substituted for any explicit null values. Defaults to null, which means the field is treated as missing. 
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default). 
+
+
+Keyword datatype ：用于索引结构化内容的字段，例如电子邮件地址，主机名，状态代码，邮政编码或标签。它们通常用于过滤、排序和聚合。 Keyword 字段只能按其确切值进行搜索。如果您需要索引电子邮件正文或产品说明等全文内容，则可能应该使用text字段。
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "tags": {
+          "type":  "keyword"
+        }
+      }
+    }
+  }
+}
+keyword类型字段映射时支持的选项
+boost
+Mapping field-level query time boosting. 映射字段级查询时提升，Accepts a floating point number, defaults to 1.0. 
+doc_values
+Should the field be stored on disk in a column-stride fashion, so that it can later be used for sorting, aggregations, or scripting? Accepts true (default) or false. 
+eager_global_ordinals
+Should global ordinals be loaded eagerly on refresh? Accepts true or false (default). Enabling this is a good idea on fields that are frequently used for terms aggregations. 
+fields
+Multi-fields allow the same string value to be indexed in multiple ways for different purposes, such as one field for search and a multi-field for sorting and aggregations. 多字段允许以不同目的以多种方式索引相同的字符串值，例如用于搜索的一个字段和用于排序和聚合的多字段。
+ignore_above
+Do not index any string longer than this value. Defaults to 2147483647 so that all values would be accepted. Please however note that default dynamic mapping rules create a sub keyword field that overrides this default by setting ignore_above: 256. 不要索引长于此值的任何字符串。 默认为2147483647。 但请注意，默认动态映射规则会创建一个子关键字字段，通过设置ignore_above：256来覆盖此默认值
+index
+Should the field be searchable? Accepts true (default) or false. 
+index_options
+What information should be stored in the index, for scoring purposes. Defaults to docs but can also be set to freqs to take term frequency into account when computing scores. 出于评分目的，应将哪些信息存储在索引中。 默认为docs，但也可以设置为freqs，以便在计算分数时考虑词项频率
+norms
+Whether field-length should be taken into account when scoring queries. Accepts true or false (default). 评分查询时是否考滤字段长度，默认为false
+null_value
+Accepts a string value which is substituted for any explicit null values. Defaults to null, which means the field is treated as missing. 
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default). 
+similarity
+Which scoring algorithm or similarity should be used. Defaults to BM25.  应使用哪种评分算法或相似度。 默认为BM25
+normalizer
+How to pre-process the keyword prior to indexing. Defaults to null, meaning the keyword is kept as-is. 在索引前如何对keyword进行预处理，默认为空，表示字段保持原样
+split_queries_on_whitespace 
+Whether full text queries should split the input on whitespace when building a query for this field. Accepts true or false (default). 在为此字段构建查询时，全文查询是否应在空白上拆分输入。默认为false
+
+
+Nested datatype :嵌套类型是对象数据类型的专用版本，它允许对象数组以可以彼此独立查询的方式进行索引。内部对象字段的数组不会以您期望的方式工作。 Lucene没有内部对象的概念，因此Elasticsearch将对象层次结构扁平化为一个简单的字段名称和值列表。 例如，
+PUT my_index/_doc/1
+{
+  "group" : "fans",
+  "user" : [ 
+    {
+      "first" : "John",
+      "last" :  "Smith"
+    },
+    {
+      "first" : "Alice",
+      "last" :  "White"
+    }
+  ]
+}
+user字段被动态的添加到索引my_index中，类型为object。该记录将在内部转换为看起来更像这样的文档：
+{
+  "group" :        "fans",
+  "user.first" : [ "alice", "john" ],
+  "user.last" :  [ "smith", "white" ]
+}
+user.first和user.last字段被展平为多值字段，并且alice和white之间的关联将丢失。 此文档将错误地匹配firstName为alice且lastName为smith的查询：
+GET my_index/_search
+{
+  "query": {
+    "bool": {
+      "must": [
+        { "match": { "user.first": "Alice" }},
+        { "match": { "user.last":  "Smith" }}  这个会查询出错误记录，
+      ]
+    }
+  }
+}
+结果如下
+"hits": [
+      {
+        "_index": "my_index",
+        "_type": "_doc",
+        "_id": "4",
+        "_score": 0.5753642,
+        "_source": {
+          "group": "fans",
+          "user": [
+            {
+              "first": "John",
+              "last": "Smith"
+            },
+            {
+              "first": "Alice",
+              "last": "White"
+            }
+          ]
+        }
+      }
+    ]
+  }
+
+如果需要索引对象数组并保持数组中每个对象的独立性，则应使用嵌套数据类型而不是对象数据类型。 在内部，嵌套对象将数组中的每个对象索引为单独的隐藏文档，这意味着可以使用嵌套查询独立于其他对象查询每个嵌套对象：
+PUT my_index_nested
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "user": {
+          "type": "nested" 
+        }
+      }
+    }
+  }
+}
+PUT my_index_nested/_doc/1
+{
+  "group" : "fans",
+  "user" : [
+    {
+      "first" : "John",
+      "last" :  "Smith"
+    },
+    {
+      "first" : "Alice",
+      "last" :  "White"
+    }
+  ]
+}
+
+GET my_index_nested/_search
+{
+  "query": {
+    "nested": {
+      "path": "user",
+      "query": {
+        "bool": {
+          "must": [
+            { "match": { "user.first": "Alice" }},
+            { "match": { "user.last":  "White" }} 
+          ]
+        }
+      },
+      "inner_hits": {   可以高亮匹配的嵌套文档
+        "highlight": {
+          "fields": {
+            "user.first": {}
+          }
+        }
+      }
+    }
+  }
+}
+不会有数据被查询出，因为Alice与Smith不在同一嵌套对象里面
+嵌套文件可用于嵌套查询、nalyzed with the nested and reverse_nested aggregations、    sorted with nested sorting、  retrieved and highlighted with nested inner hits. 
+
+嵌套类型字段支持参数：
+dynamic ：Whether or not new properties should be added dynamically to an existing nested object. Accepts true (default), false and strict. 
+properties ：嵌套对象中的字段，可以是任何数据类型，包括嵌套。 可以将新属性添加到现有嵌套对象。
+由于嵌套文档被索引为单独的文档，因此只能在nested 查询，nested/reverse_nested聚合或inner_hits范围内访问它们。索引一个有100嵌套字段的文档实际上有索引101个文档，因为每个嵌套文档都被索引为单独的文档。 为了防止错误定义的映射，可以为每个索引定义的嵌套字段数限制为50
+
+Numeric datatypes ：
+long 
+A signed 64-bit integer with a minimum value of -263 and a maximum value of 263-1. 
+integer 
+A signed 32-bit integer with a minimum value of -231 and a maximum value of 231-1. 
+short 
+A signed 16-bit integer with a minimum value of -32,768 and a maximum value of 32,767. 
+byte 
+A signed 8-bit integer with a minimum value of -128 and a maximum value of 127. 
+double 
+A double-precision 64-bit IEEE 754 floating point number, restricted to finite values. 
+float 
+A single-precision 32-bit IEEE 754 floating point number, restricted to finite values. 
+half_float 
+A half-precision 16-bit IEEE 754 floating point number, restricted to finite values. 
+scaled_float 
+A finite floating point number that is backed by a long, scaled by a fixed double scaling factor. 
+
+double，float和half_float类型认为-0.0和+0.0是不同的值。 因此，在-0.0上执行术语查询将与+0.0不匹配，反之亦然。 范围查询也是如此：如果上限为-0.0则+0.0将不匹配，如果下限为+0.0则-0.0将不匹配。
+存储是根据存储的实际值进行优化的，因此选择一种类型而不是另一种类型将不会影响存储要求。
+数字类型字段支持的选项
+coerce
+Try to convert strings to numbers and truncate fractions for integers. Accepts true (default) and false.  尝试将字符串转换为数字并截断小数部分
+boost
+Mapping field-level query time boosting. Accepts a floating point number, defaults to 1.0. 
+doc_values
+Should the field be stored on disk in a column-stride fashion, so that it can later be used for sorting, aggregations, or scripting? Accepts true (default) or false. 
+ignore_malformed
+If true, malformed numbers are ignored. If false (default), malformed numbers throw an exception and reject the whole document. 
+index
+Should the field be searchable? Accepts true (default) and false. 
+null_value
+Accepts a numeric value of the same type as the field which is substituted for any explicit null values. Defaults to null, which means the field is treated as missing. 
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default). 
+
+
+scaled_float accepts an additional parameter:
+scaling_factor 
+The scaling factor to use when encoding values. Values will be multiplied by this factor at index time and rounded to the closest long value. For instance, a scaled_float with a scaling_factor of 10 would internally store 2.34 as 23 and all search-time operations (queries, aggregations, sorting) will behave as if the document had a value of 2.3. High values of scaling_factor improve accuracy but also increase space requirements. This parameter is required. 
+
+
+Text datatype : 用于索引全文值的字段，例如电子邮件正文或产品说明。 分析这些字段，即它们通过分析器传递，以在索引之前将字符串转换为单个词项的列表。 分析过程允许Elasticsearch在每个text字段中搜索单个单词。 text字段不用于排序，很少用于聚合（尽管重要的文本聚合是一个值得注意的例外）。如果您需要索引电子邮件地址，主机名，状态代码或标记等结构化内容，则可能应该使用keyword字段。
+text字段支持的选项
+
+analyzer
+用于在索引与查询时分析字段，默认为index或standard 分析器
+boost
+Mapping field-level query time boosting. Accepts a floating point number, defaults to 1.0
+eager_global_ordinals
+是否应在刷新时立即加载 global ordinals？默认为false。对于经常用于（重要）词项聚合的字段，启用此选项是一个好主意。
+fielddata
+Can the field use in-memory fielddata for sorting, aggregations, or scripting? Accepts true or false (default). 
+fielddata_frequency_filter
+允许在启用fielddata时决定在内存中加载哪些值。 默认情况下，将加载所有值。 allow to decide which values to load in memory when fielddata is enabled. By default all values are loaded. 
+fields
+Multi-fields allow the same string value to be indexed in multiple ways for different purposes, such as one field for search and a multi-field for sorting and aggregations, or the same string value analyzed by different analyzers. 
+index
+Should the field be searchable? Accepts true (default) or false. 
+index_options
+What information should be stored in the index, for search and highlighting purposes. Defaults to positions
+index_prefixes
+如果启用，则将2到5个字符之间的术语前缀索引到单独的字段中。 这允许前缀搜索更有效地运行，代价是更大的索引。
+index_prefixes" : {
+            "min_chars" : 1,    
+            "max_chars" : 10    
+          }
+index_phrases
+如果启用，两个词组合被索引到一个单独的字段中。这允许精确短语查询以更大的索引为代价来更有效地运行。请注意，当删除停用词时，这种方法效果最佳，因为包含停用词的短语不会使用辅助字段，而是会回退到标准短语查询。默认为flase
+norms
+Whether field-length should be taken into account when scoring queries. Accepts true (default) or false
+position_increment_gap
+The number of fake term position which should be inserted between each element of an array of strings. Defaults to the position_increment_gap configured on the analyzer which defaults to 100. 100 was chosen because it prevents phrase queries with reasonably large slops (less than 100) from matching terms across field values. 应该在字符串数组的每个元素之间插入的伪术语位置的数量。 默认为在分析器上配置的position_increment_gap，默认为100
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default).
+search_analyzer
+The analyzer that should be used at search time on analyzed fields. 默认为analyzer的设置
+search_quote_analyzer
+The analyzer that should be used at search time when a phrase is encountered. Defaults to the search_analyzer setting. 在遇到短语时应在搜索时使用的分析器。 默认为search_analyzer设置。
+similarity
+Which scoring algorithm or similarity should be used. Defaults to BM25. 
+term_vector
+Whether term vectors should be stored for an analyzed field. Defaults to no
+
+
+
+
+
+
+
+
+
+
+
+
+文本字段还可以索引词项前缀以加快前缀搜索。index_prefixes参数配置如下。可以排除最小字符和最大字符中的一个或两个。两个值都被视为包含值
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "full_name": {
+          "type":  "text",
+          "index_prefixes" : {
+            "min_chars" : 1,    must be greater than zero, defaults to 2 
+                     "max_chars" : 10                must be greater than or equal to min_chars and less than 20, defaults to 5
+          }
+        }
+      }
+    }
+  }
+}
+
+Token count datatype ：A field of type token_count is really（实际上） an integer field which accepts string values, analyzes them, then indexes the number of tokens in the string.
+PUT my_index_tokencount
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "name": {                   是一个用标准分析器分析的字段
+          "type": "text",
+          "fields": {
+            "length": {             name.length字段是一个token_count多字段，它将索引（保存？）name字段中的词项数
+              "type":     "token_count",
+              "analyzer": "standard"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+PUT my_index_tokencount/_doc/1
+{ "name": "John Smith" }
+
+PUT my_index_tokencount/_doc/2
+{ "name": "Rachel Alice Williams" }
+
+
+GET my_index_tokencount/_search
+{
+  "query": {
+    "term": {
+      "name.length": 3     此查询仅匹配包含Rachel Alice Williams的文档，因为它包含三个词项。
+    }
+  }
+}
+返回如下：
+"hits": [
+      {
+        "_index": "my_index_tokencount",
+        "_type": "_doc",
+        "_id": "2",
+        "_score": 1,
+        "_source": {
+          "name": "Rachel Alice Williams"
+        }
+      }
+    ]
+
+token_count 字段支持以下参数
+analyzer
+应该用于分析字符串值的分析器。必须。 为获得最佳性能，请使用不带词条过滤器的分析器
+enable_position_increments
+Indicates if position increments should be counted. Set to false if you don’t want to count tokens removed by analyzer filters (like stop). Defaults to true.
+boost
+Mapping field-level query time boosting. Accepts a floating point number, defaults to 1.0.
+doc_values
+Should the field be stored on disk in a column-stride fashion, so that it can later be used for sorting, aggregations, or scripting? Accepts true (default) or false. 
+index
+Should the field be searchable? Accepts true (default) and false
+null_value
+Accepts a numeric value of the same type as the field which is substituted for any explicit null values. Defaults to null, which means the field is treated as missing
+store
+Whether the field value should be stored and retrievable separately from the _source field. Accepts true or false (default).
+
+
+
+
+Percolator type :The percolator field type parses a json structure into a native query and stores that query, so that the percolate query can use it to match provided documents.   percolator字段类型将json结构解析为本机查询并存储该查询，以便percolate查询可以使用它来匹配提供的文档。包含json对象的任何字段都可以配置为percolator字段。 percolator字段类型没有设置。 只需配置为percolator字段就足以指示Elasticsearch将字段视为查询。
+PUT my_index_precolator
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "query": {
+                    "type": "percolator"   //将queryp字段设置为percolator类型
+                },
+                "body": {
+                    "type": "text"
+                }
+            }
+        }
+    }
+}
+Then you can index a query:
+PUT my_index_precolator/_doc/1
+{
+    "query" : {
+        "match" : {     对my_index_precolator中的percolator类型字段query进行赋值（是一个代表查询的Json对象）
+            "body" : "quick brown fox"
+        }
+    }
+}
+PUT my_index_precolator/_doc/2
+{
+    "query" : {
+        "match" : {     
+            "body" : "you are so foolish"
+        }
+    }
+}
+
+PUT my_index_precolator/_doc/3
+{
+    "query" : {
+        "match" : {     
+            "body" : "jumps dog"
+        }
+    }
+}
+
+执行procolate查询
+GET /my_index_precolator/_search
+{
+  "query": {
+    "percolate" : {
+      "field" : "query",
+      "document" : {
+        "body" : "fox jumps over the lazy dog"
+      }
+    }
+  }
+}
+结果如下：
+{
+        "_index": "my_index_precolator",
+        "_type": "_doc",
+        "_id": "3",
+        "_score": 0.5753642,
+        "_source": {
+          "query": {
+            "match": {
+              "body": "jumps dog"
+            }
+          }
+        },
+        "fields": {
+          "_percolator_document_slot": [
+            0
+          ]
+        }
+      },
+      
+      {
+        "_index": "my_index_precolator",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 0.2876821,
+        "_source": {
+          "query": {
+            "match": {
+              "body": "quick brown fox"
+            }
+          }
+        },
+        "fields": {
+          "_percolator_document_slot": [
+            0
+          ]
+        }
+      }
+    ]
+返回了2条数据，即"query": {"match": {"body": "jumps dog"} }与"query": {"match": {"body": "quick brown fox" }}这两个查询可以匹配"percolate" : {
+      "field" : "query",
+      "document" : {
+        "body" : "fox jumps over the lazy dog"
+      }
+    }
+当Percolator验证要分析的Percolator候选匹配项时，会对每个候选匹配执行查询时文本分析并对要Percolator的文档运行实际Percolator查询。如果查询时文本分析是查询解析比较耗时的一部分，那么文本分析可能成为Percolator查询耗时的主要因素。避免在Percolator时进行最昂贵的文本分析。可以选择在索引Percolator查询时执行昂贵的文本分析部分。这需要使用两种不同的analyzer 。第一个analyzer 实际执行需要执行的文本分析（昂贵的部分）。第二个分析器 (usually whitespace) 只是拆分第一个分析器生成的tokens 。然后，在索引一个percolator query之前，应该使用analyze api来使用更昂贵的分析器（第一个分析器）来分析查询文本。 analyze API的结果，即tokens，应该用于替换Percolator query中的原始查询文本。现在应该将查询配置为从映射中重写分析器，而只重写第二个分析器，这一点很重要。大多数基于文本的查询都支持分析器选项（匹配、查询字符串、简单查询字符串）。使用这种方法，昂贵的文本分析只执行一次，而不是多次。现在应该将查询配置为从映射中重写分析器，而只重写第二个分析器，这一点很重要（It is important that the query should now be configured to override the analyzer from the mapping and just the second analyzer. ）用这种方法，昂贵的文本分析只执行一次而不是多次。比如，有如下映射
+PUT my_index_precolator
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer" : {
+          "tokenizer": "standard",
+          "filter" : ["lowercase", "porter_stem"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc" : {
+      "properties": {
+        "query" : {
+          "type": "percolator"
+        },
+        "body" : {
+          "type": "text",
+          "analyzer": "my_analyzer" 
+        }
+      }
+    }
+  }
+}
+我 们想索引如下percolator query
+{
+  "query" : {
+    "match" : {
+      "body" : {
+        "query" : "missing bicycles"
+      }
+    }
+  }
+}
+首先在索引之前需要用analyze  api分析文本
+POST /my_index_precolator/_analyze
+{
+  "analyzer" : "my_analyzer",
+  "text" : "missing bicycles"
+}结果如下：
+{
+  "tokens": [
+    {
+      "token": "miss",
+      "start_offset": 0,
+      "end_offset": 7,
+      "type": "<ALPHANUM>",
+      "position": 0
+    },
+    {
+      "token": "bicycl",
+      "start_offset": 8,
+      "end_offset": 16,
+      "type": "<ALPHANUM>",
+      "position": 1
+    }
+  ]
+}
+需要用返回的token替换percolator query中的文本，即我们应该向索引中添加的文档为
+PUT /my_index_precolator/_doc/1?refresh
+{
+  "query" : {
+    "match" : {
+      "body" : {
+        "query" : "miss bicycl",
+        "analyzer" : "whitespace"  在此处选择whitespace分析器非常重要，否则将使用映射中定义的分析器，这将使用此工作流程失败。 请注意，whitespace是内置分析器，如果需要使用不同的分析器，则需要首先在索引的设置中进行配置。
+      }
+    }
+  }
+}
+
+应该在索引每个percolator query之前都用analyze  api分析文本并进行替换。
+然后就可以进行percolator query了
+GET /my_index_precolator/_search
+{
+  "query": {
+    "percolate" : {
+      "field" : "query",
+      "document" : {
+        "body" : "Bycicles are missing"
+      }
+    }
+  }
+}
+
+
+Optimizing wildcard queries：
+Wildcard queries are more expensive than other queries for the percolator, especially if the wildcard expressions are large.
+In the case of wildcard queries with prefix wildcard expressions or just the prefix query, the edge_ngram token filter can be used to replace these queries with regular term query on a field where the edge_ngram token filter is configured. 
+
+PUT my_queries1
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "wildcard_prefix": { The analyzer that generates the prefix tokens to be used at index time only
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "wildcard_edge_ngram"
+          ]
+        }
+      },
+      "filter": {
+        "wildcard_edge_ngram": {   
+          "type": "edge_ngram",
+          "min_gram": 1,
+          "max_gram": 32
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "query": {
+          "type": "percolator"
+        },
+        "my_field": {
+          "type": "text",
+          "fields": {
+            "prefix": {         This multifield should be used to do the prefix search with a term or match query instead of a prefix or wildcard query. 
+              "type": "text",
+              "analyzer": "wildcard_prefix",
+              "search_analyzer": "standard"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+然后就应该用索引
+PUT /my_queries1/_doc/1?refresh
+{
+  "query": {
+    "term": {
+      "my_field.prefix": "abc"
+    }
+  }
+}（这个执行更快）
+
+代替索引
+{
+  "query": {
+    "wildcard": {
+      "my_field": "abc*"
+    }
+  }
+}（这个执行慢）
+
+GET /my_queries1/_search
+{
+  "query": {
+    "percolate": {
+      "field": "query",
+      "document": {
+        "my_field": "abcd"
+      }
+    }
+  }
+}
+The same technique can also be used to speed up suffix wildcard searches. By using the reverse token filter before the edge_ngram token filter.相同的技术也可用于加速后缀通配符搜索。 通过在edge_ngram token filter之前使用 reverse token filter。
+PUT my_queries2
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "wildcard_suffix": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "reverse",   reverse放在了wildcard_edge_ngram之前
+            "wildcard_edge_ngram"
+          ]
+        },
+        "wildcard_suffix_search_time": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "reverse"
+          ]
+        }
+      },
+      "filter": {
+        "wildcard_edge_ngram": {
+          "type": "edge_ngram",
+          "min_gram": 1,
+          "max_gram": 32
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "query": {
+          "type": "percolator"
+        },
+        "my_field": {
+          "type": "text",
+          "fields": {
+            "suffix": {
+              "type": "text",
+              "analyzer": "wildcard_suffix",
+              "search_analyzer": "wildcard_suffix_search_time"   A custom analyzer is needed at search time too, because otherwise the query terms are not being reversed and would otherwise not match with the reserved suffix tokens. 查询时指定了单独的分析器，否则查询时词项不会被反转，也不能匹配到reserved suffix tokens
+            }
+          }
+        }
+      }
+    }
+  }
+}
+然后应该使用
+PUT /my_queries2/_doc/2?refresh
+{
+  "query": {
+    "match": { The match query should be used instead of the term query, because text analysis needs to reverse the query terms. 应使用匹配查询而不是term查询，因为文本分析需要反转查询词项
+      "my_field.suffix": "xyz"
+    }
+  }
+}
+代替
+{
+  "query": {
+    "wildcard": {
+      "my_field": "*xyz"
+    }
+  }
+}
+
+The following search request will match with the previously indexed percolator query:
+GET /my_queries2/_search
+{
+  "query": {
+    "percolate": {
+      "field": "query",
+      "document": {
+        "my_field": "wxyz"
+      }
+    }
+  }
+}
+Dedicated（专用） Percolator Index
+可以将Percolate query 添加到任何索引。 将Percolate query专用索引而不是将percolate query添加到数据所在的索引中。 这样做的好处是这个专用的Percolate query索引可以有自己的索引设置（例如主分片和副本分片的数量）。 如果选择将Percolate query放在单独的索引中，you need to make sure that the mappings from the normal index are also available on the percolate index则需要确保percolate索引上的普通索引的映射也可用， 否则，可能会错误地解析percolate查询。
+Forcing Unmapped Fields to be Handled as Strings：
+在某些情况下，不知道哪种percolator queries 会被注册，如果percolator queries 引用的字段在映射中不存在，则添加过percolator queries失败。 这意味着需要更新映射添加字段，然后才可以添加过percolator queries。 但有时如果处理所有未映射的字段时可以将这些字段是默认文本字段， 在这种情况下，可以将index.percolator.map_unmapped_fields_as_text设置配置为true（默认为false），然后如果在percolator queries中引用的字段不存在，则将其作为默认文本字段处理。
+
+限制：
+1、由于percolate query一次处理一个文档，因此它不支持针对子文档（如has_child和has_parent）运行的查询和过滤器。
+2、There are a number of queries that fetch data via a get call during query parsing. For example the terms query when using terms lookup, template query when using indexed scripts and geo_shape when using pre-indexed shapes. When these queries are indexed by the percolator field type then the get call is executed once. So each time the percolator query evaluates these queries, the fetches terms, shapes etc. as the were upon index time will be used. Important to note is that fetching of terms that these queries do, happens both each time the percolator query gets indexed on both primary and replica shards, so the terms that are actually indexed can be different between shard copies, if the source index changed while indexing.
+3、脚本查询中的脚本只能访问文档值字段。 percolate查询将提供的文档索引到内存中索引。此内存中索引不支持存储的字段，因此不存储_source字段和其他存储的字段。这就是为什么在脚本查询中_source和其他存储字段不可用的原因。The script inside a script query can only access doc values fields. The percolate query indexes the provided document into an in-memory index. This in-memory index doesn’t support stored fields and because of that the _source field and other stored fields are not stored. This is the reason why in the script query the _source and other stored fields aren’t available.
+
+
+join datatype :join数据类型是一个特殊字段，用于在同一索引的文档中创建父/子关系。 关系部分定义文档中的一组可能关系，每个关系是父名称和子名称。 父/子关系可以定义如下：
+PUT my_index_join
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "my_join_field": { 
+                   "type": "join",
+                   "relations": {
+                    "question": ["answer1","answer2"],  定义了两组父子关系
+                    "fruit":["bananer","apple"]
+          }
+        }
+      }
+    }
+  }
+}
+为了索引（保存）Join类型的文档，必须在源（映射）中提供关系的名称和文档的可选父级。 例如，以下示例在 question上下文中创建两个父文档：
+PUT my_index/_doc/1?refresh
+{
+  "text": "This is a question",
+  "my_join_field": {
+    "name": "question"  将其封装在普通对象表示法
+  }
+}
+
+PUT my_index/_doc/2?refresh
+{
+  "text": "This is another different question",
+  "my_join_field": "question"  将关系的名称指定为快捷方式，
+}
+但是在索引（保存）子文档时必须指定关系名（父名）与父文档Id。 It is required to index the lineage of a parent in the same shard so you must always route child documents using their greater parent id.
+PUT my_index_jion/_doc/3?routing=1&refresh   routing参数是强制的，因为父与子文档必须索引在同一分片上
+{
+  "text": "This is an answer for common question",
+  "my_join_field": {
+    "name": "answer1",   
+    "parent": "1" 
+  }
+}
+
+PUT my_index_jion/_doc/4?routing=1&refresh
+{
+  "text": "This is another for answer for common question",
+  "my_join_field": {
+    "name": "answer1",
+    "parent": "1"
+  }
+}
+ join field不应像关系数据库中的连接关系一样使用。 在Elasticsearch中，良好性能的关键是将数据去规范化为文档。 每个连接字段has_child或has_parent查询都会对查询性能产生重大影响。join field唯一有意义的情况是，如果数据包含一对多关系，其中一个实体的数量远远超过另一个实体。
+限制：
+1、索引中只能有一个字段类型为join;
+2、父文档和子文档必须在同一个分片。 这意味着在获取，删除或更新子文档时需要提供相同的路由值。
+3、一个父元素可以有多个子元素，但子元素只能有一个父元素
+4、可以向join类型的字段上添加新的关系；
+5、也可以将子项添加到现有元素，但仅当元素已经是父元素时才可以。
+
+Parent-join queries and aggregations :The value of the join field is accessible in aggregations and scripts, and may be queried with the parent_id query:
+GET my_index_jion/_search
+{
+  "query": {
+    "parent_id": {   Querying the parent id field 
+      "type": "answer",
+      "id": "1"
+    }
+  },
+  "aggs": {
+    "parents": {
+      "terms": {
+        "field": "my_join_field#question",  Aggregating on the parent id field
+        "size": 10
+      }
+    }
+  },
+  "script_fields": {
+    "parent": {
+      "script": {
+         "source": "doc['my_join_field#question']"   Accessing the parent id` field in scripts 
+      }
+    }
+  }
+}
+
+Global ordinals :join field使用global ordinals 来加速连接。 在对分片进行任何更改后，需要重建global ordinals 。 分片中存储的父id越多，重建join filed的global ordinals所需的时间就越长。默认情况下，global ordinals是急切建立的：如果索引已更改，则join 字段的global ordinals将作为刷新的一部分重建。 这可以为刷新增加大量时间。 但是大多数情况下这是正确的权衡，否则在使用第一个父连接查询或聚合时会重建全局序数。 这可能会为您的用户带来显着的延迟峰值，并且通常情况会更糟，因为当发生许多写入时，可能会在单个刷新间隔内尝试重建连接字段的多个全局序数。如果不经常使用join并且频繁进行写入，则禁用预先加载可能是有意义的
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "my_join_field": {
+          "type": "join",
+          "relations": {
+             "question": "answer"
+          },
+          "eager_global_ordinals": false
+        }
+      }
+    }
+  }
+}
+
+The amount of heap used by global ordinals can be checked per parent relation as follows:
+可以按父关系检查全局序数使用的堆量，如下所示：
+# Per-index
+GET _stats/fielddata?human&fields=my_join_field#question
+
+# Per-node per-index
+GET _nodes/stats/indices/fielddata?human&fields=my_join_field#question
+
+多层级关系：
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "my_join_field": {
+          "type": "join",
+          "relations": {
+            "question": ["answer", "comment"],     question is parent of answer and comment 
+            "answer": "vote"                                                                 answer is parent of vote 
+          }
+        }
+      }
+    }
+  }
+}
+
+Indexing a grandchild document requires a routing value equals to the grand-parent (the greater parent of the lineage):
+PUT my_index/_doc/3?routing=1&refresh                This child document must be on the same shard than its grand-parent and parent 
+{
+  "text": "This is a vote",
+  "my_join_field": {
+    "name": "vote",
+    "parent": "2"                         The parent id of this document (must point to an answer document) 
+  }
+}
