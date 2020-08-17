@@ -1,0 +1,539 @@
+More Like This Query ：查找与给定文档集相似的文档。 为此，More Like This从输入的文档中形成一系列词项，使用这些词项形成查询，执行查询并返回结果。 用户控制输入文档、如何生成词项（如何分词）以及如何形成查询。最简单的用例包括请求类似于所提供文本的文档。在这里，例如我们要求所有索引其“title”和“description”字段中具有类似于“Once upon a time”的文本，将所选词项的数量限制为12。
+GET /_search
+{
+    "query": {
+        "more_like_this" : {
+            "fields" : ["title", "description"],
+            "like" : "Once upon a time",
+            "min_term_freq" : 1,
+            "max_query_terms" : 12
+        }
+    }
+}
+更复杂的用例包括将文本与索引中已存在的文档混合。
+GET /_search
+{
+    "query": {
+        "more_like_this" : {
+            "fields" : ["title", "description"],
+            "like" : [
+            {
+                "_index" : "imdb",
+                "_type" : "movies",
+                "_id" : "1"
+            },
+            {
+                "_index" : "imdb",
+                "_type" : "movies",
+                "_id" : "2"
+            },
+            "and potentially some more text here as well"
+            ],
+            "min_term_freq" : 1,
+            "max_query_terms" : 12
+        }
+    }
+}
+最后，用户可以混合一些文本，一组选定的文档，但也提供不一定存在于索引中的文档。
+GET /_search
+{
+    "query": {
+        "more_like_this" : {
+            "fields" : ["name.first", "name.last"],
+            "like" : [
+            {
+                "_index" : "marvel",
+                "_type" : "quotes",
+                "doc" : {
+                    "name": {
+                        "first": "Ben",
+                        "last": "Grimm"
+                    },
+                    "_doc": "You got no idea what I'd... what I'd give to be invisible."
+                  }
+            },
+            {
+                "_index" : "marvel",
+                "_type" : "quotes",
+                "_id" : "2"
+            }
+            ],
+            "min_term_freq" : 1,
+            "max_query_terms" : 12
+        }
+    }
+}
+对输入文档的分析默认使用与指定字段相同的分析器，另外指定的字段必须是indexed而且类型是text或者keyword，此外，when using like with documents, either _source must be enabled or the fields must be stored or store term_vector。  In order to speed up analysis, it could help to store term vectors at index time.
+例如，如果我们希望在“title”和“tags.raw”字段上执行MLT(more like this query)，我们可以在索引时明确地存储它们的term_vector。 我们仍然可以在“description”和“tags”字段上执行MLT，因为默认情况下启用_source，但是对这些字段的分析不会加速。
+PUT /imdb
+{
+    "mappings": {
+        "movies": {
+            "properties": {
+                "title": {
+                    "type": "text",
+                    "term_vector": "yes"
+                },
+                "description": {
+                    "type": "text"
+                },
+                "tags": {
+                    "type": "text",
+                    "fields" : {
+                        "raw": {
+                            "type" : "text",
+                            "analyzer": "keyword",
+                            "term_vector" : "yes"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+MLT参数：
+文档输入参数
+like：MLT查询的唯一必需参数是like于并遵循通用语法，其中用户可以指定自由格式的文本和/或单个或多个文档（参见上面的示例）。 指定文档的语法类似于Multi GET API使用的语法。 指定文档时，除非在每个文档请求中被覆盖，否则将从字段中提取文本。 分析器分析输入的文本，但也可以覆盖。 在字段处覆盖分析器的语法遵循与Term Vectors API的per_field_analyzer参数类似的语法。 另外，为了提供不一定存在于索引中的文档，还支持人为创建文档。
+unlike：与like参数一起使用，以便不选择在包含指定输入中词项的文档。
+fields:A list of fields to fetch and analyze the text from. Defaults to the _all field for free text and to all possible fields for document inputs. 
+词项选择参数：
+max_query_terms：将选择的最大查询词项数。增加该值将以牺牲查询执行速度为代价提供更高的准确性。默认值为25。
+min_term_freq：The minimum term frequency below which the terms will be ignored from the input document. Defaults to 2.
+min_doc_freq：The minimum document frequency below which the terms will be ignored from the input document. Defaults to 5
+max_doc_freq：The maximum document frequency above which the terms will be ignored from the input document. 这可以用于忽略诸如停用词之类的高频词。 默认为无界（0）。
+min_word_length：The minimum word length below which the terms will be ignored. Defaults to 0. 
+max_word_length：The maximum word length above which the terms will be ignored. Defaults to unbounded (0). 
+stop_words：一系列停用词。 这组中的任何单词都被认为是“uninteresting”并被忽略。 如果分析器允许停用词，你可能想要告诉MLT明确地忽略它们
+analyzer：The analyzer that is used to analyze the free form text. Defaults to the analyzer associated with the first field in fields. 
+查询格式参数
+minimum_should_match：此参数控制必须匹配的词项数。 语法与最小值匹配的语法相同。 （默认为“30％”）
+fail_on_unsupported_field：如果任何指定的字段不是受支持的类型（文本或关键字'），控制查询是否应该失败（抛出异常）， 将其设置为“false”以忽略该字段并继续处理。 默认为true。
+boost_terms：Each term in the formed query could be further boosted by their tf-idf score. This sets the boost factor to use when using this feature. Defaults to deactivated (0). Any other positive value activates terms boosting with the given boost factor.
+include：指定输入文档是否也应包含在返回的搜索结果中。 默认为false。
+boost：设置整个查询的提升值。 默认为1.0。
+
+Script Query：
+GET /_search
+{
+    "query": {
+        "bool" : {
+            "filter" : {
+                "script" : {
+                    "script" : {
+                        "source": "doc['num1'].value > 1",
+                        "lang": "painless"
+                     }
+                }
+            }
+        }
+    }
+}
+编译和缓存脚本以加快执行速度。 如果可以使用相同的脚本，只需使用不同的参数提供程序，则最好使用将参数传递给脚本本身
+GET /_search
+{
+    "query": {
+        "bool" : {
+            "filter" : {
+                "script" : {
+                    "script" : {
+                        "source" : "doc['num1'].value > params.param1",
+                        "lang"   : "painless",
+                        "params" : {
+                            "param1" : 5
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+Wrapper Query ：接受任何其他查询（以base64编码的字符串）的查询。
+GET /_search
+{
+    "query" : {
+        "wrapper": {
+            "query" : "eyJ0ZXJtIiA6IHsgInVzZXIiIDogIktpbWNoeSIgfX0="  是{"term" : { "user" : "Kimchy" }}通过base64编码的字符串
+        }
+    }
+}
+
+Percolate Query ：渗透查询 percolate查询可用于匹配存储在索引中的查询。 percolate查询本身包含将用作查询以与存储的查询匹配的文档。
+例如如下包含两个字段的索引
+PUT /my-index
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "message": {
+                    "type": "text"
+                },
+                "query": {
+                    "type": "percolator"
+                }
+            }
+        }
+    }
+}
+其中“message”字段used to preprocess the document defined in the percolator query before it gets indexed into a temporary index。“query"字段用于索引查询文档。 它将包含一个表示实际Elasticsearch查询的json对象。 查询字段已配置为使用percolator字段类型。 
+Register a query in the percolator:
+PUT /my-index/_doc/1?refresh
+{
+    "query" : {
+        "match" : {
+            "message" : "bonsai tree"
+        }
+    }
+}
+Match a document to the registered percolator queries:
+GET /my-index/_search
+{
+    "query" : {
+        "percolate" : {
+            "field" : "query",
+            "document" : {
+                "message" : "A new bonsai tree in the office"
+            }
+        }
+    }
+}
+响应如下
+"hits": [
+      { 
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 0.5753642,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "bonsai tree"
+            }
+          }
+        },
+        "fields" : {
+          "_percolator_document_slot" : [0]   _percolator_document_slot字段指示哪个文档与此查询匹配。 在同时渗透多个文档时很有用。
+        }
+
+上面例子中对percolate查询和文档使用一个索引my-index当只注册了几个渗透查询时，此设置可以很好地工作。 但是，如果使用较多，建议将查询和文档存储在单独的索引中。 
+The following parameters are required when percolating a document:
+field：包含索引查询的类型的percolator字段。 这是一个必需的参数
+name：如果已指定多个percolate查询，则用于_percolator_document_slot字段的后缀。 这是一个可选参数。
+document：The source of the document being percolated.
+documents：Like the document parameter, but accepts multiple documents via a json array. 
+
+除了指定被渗透的源文档之外，还可以从已经存储的文档中检索。 然后，percolate查询将在内部执行get请求以获取该文档。在这种情况下，document参数可以替换为以下参数：
+index：The index the document resides in. This is a required parameter
+type：The type of the document to fetch. This is a required parameter.
+id：The id of the document to fetch. This is a required parameter. 
+routing：Optionally, routing to be used to fetch document to percolate. 
+preference：Optionally, preference to be used to fetch document to percolate. 
+version：Optionally, the expected version of the document to be fetched. 
+
+如果对评分不感兴趣，可以通过将percolator 查询包含在bool查询的filter子句或constant_score查询中来获得更好的性能：
+GET /my-index/_search
+{
+    "query" : {
+        "constant_score": {
+            "filter": {
+                "percolate" : {
+                    "field" : "query",
+                    "document" : {
+                        "message" : "A new bonsai tree in the office"
+                    }
+                }
+            }
+        }
+    }
+}
+在索引时，词项是从Percolator查询中提取的，Percolator通常可以通过查看提取的词项来确定查询是否匹配。然而，计算分数需要对每个匹配的查询进行反序列化，并针对渗透文档运行它，这是一个更昂贵的操作。因此，如果不需要计算分数，则应将渗透查询包装在constant_score 查询或bool查询的filter子句中。请注意，渗透查询永远不会被查询缓存缓存。
+Percolate查询可以与在索引Percolator查询时同时匹配多个文档。在一个请求中渗透多个文档可以提高性能，因为查询只需要解析和匹配一次而不是多次。字段_percolator_document_slot表示哪个文档匹配到了Percolator查询，文档下标从0开始，如
+GET /my-index/_search
+{
+    "query" : {
+        "percolate" : {
+            "field" : "query",
+            "documents" : [   文档数组包括4个文档，这4个文档将同时进行percolate查询
+                {
+                    "message" : "bonsai tree"
+                },
+                {
+                    "message" : "new tree"
+                },
+                {
+                    "message" : "the office"
+                },
+                {
+                    "message" : "office tree"
+                }
+            ]
+        }
+    }
+}
+返回结果如下
+"hits": [
+      {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 1.5606477,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "bonsai tree"
+            }
+          }
+        },
+        "fields" : {
+          "_percolator_document_slot" : [0, 1, 3] 表明第1、2、4个文档匹配
+        }
+      }
+    ]
+
+PUT /my-index/_doc/2
+{
+  "message" : "A new bonsai tree in the office"
+}
+
+对一索引中一个已经存在的文档进行percolate查询
+GET /my-index/_search
+{
+    "query" : {
+        "percolate" : {
+            "field": "query",
+            "index" : "my-index",
+            "type" : "_doc",
+            "id" : "2",
+            "version" : 1   可选，在某些情况下很有用。 我们可以确保我们试图渗透我们刚刚索引的文档。 在我们添加数据扣后可能会进行更改，如果是这种情况，则搜索请求将因版本冲突错误而失败
+        }
+    }
+}
+返回结果如下；
+"hits": [
+      {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 0.5753642,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "bonsai tree"
+            }
+          }
+        },
+        "fields": {
+          "_percolator_document_slot": [       0         ]
+        }
+      }
+    ]
+
+Percolate query and highlighting ：在高亮显示时，percolate查询以特殊方式处理。 查询命中用于突出显示在percolate查询中提供的文档。 而常规突出显示，用于突出显示命中的文档。
+例如添加数据
+PUT /my-index/_doc/3?refresh
+{
+    "query" : {
+        "match" : {
+            "message" : "brown fox"
+        }
+    }
+}
+PUT /my-index/_doc/4?refresh
+{
+    "query" : {
+        "match" : {
+            "message" : "lazy dog"
+        }
+    }
+}
+
+GET /my-index/_search
+{
+    "query" : {
+        "percolate" : {
+            "field": "query",
+            "document" : {
+                "message" : "The quick brown fox jumps over the lazy dog"
+            }
+        }
+    },
+    "highlight": {
+      "fields": {
+        "message": {}
+      }
+    }
+}
+响应如下
+"hits": [
+      {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "4",
+        "_score": 0.5753642,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "lazy dog"
+            }
+          }
+        },
+        "fields": {
+          "_percolator_document_slot": [
+            0
+          ]
+        },
+        "highlight": {
+          "message": [
+            "The quick brown fox jumps over the <em>lazy</em> <em>dog</em>"  percolate查询提供的文档内容中命中了lazy 与 dog
+          ]
+        }
+      },
+      {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "3",
+        "_score": 0.5753642,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "brown fox"
+            }
+          }
+        },
+        "fields": {
+          "_percolator_document_slot": [
+            0
+          ]
+        },
+        "highlight": {
+          "message": [
+            "The quick <em>brown</em> <em>fox</em> jumps over the lazy dog"   percolate查询提供的文档内容中命中了brown 与 fox
+          ]
+        }
+      }
+    ]
+
+多个文档
+GET /my-index/_search
+{
+    "query" : {
+        "percolate" : {
+            "field": "query",
+            "documents" : [
+                {
+                    "message" : "bonsai tree"
+                },
+                {
+                    "message" : "new tree"
+                },
+                {
+                    "message" : "the office"
+                },
+                {
+                    "message" : "office tree"
+                }
+            ]
+        }
+    },
+    "highlight": {
+      "fields": {
+        "message": {}
+      }
+    }
+}
+响应如下
+"hits": [
+      {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 1.5606477,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "bonsai tree"
+            }
+          }
+        },
+        "fields" : {
+          "_percolator_document_slot" : [0, 1, 3]
+        },
+        "highlight" : { 
+          "0_message" : [   
+              "<em>bonsai</em> <em>tree</em>"     第1个文档命中了bonsai与tree
+          ],
+          "3_message" : [                                          第4个文档命中了tree
+              "office <em>tree</em>"
+          ],
+          "1_message" : [                                           第2个文档命中了tree
+              "new <em>tree</em>"
+          ]
+        }
+      }
+    ]
+
+可以在单个搜索请求中指定多个渗透查询
+GET /my-index/_search
+{
+    "query" : {
+        "bool" : {
+            "should" : [
+                {
+                    "percolate" : {
+                        "field" : "query",
+                        "document" : {
+                            "message" : "bonsai tree"
+                        },
+                        "name": "query1"  name参数用于标识返回的命中文档属于哪个percolate查询
+                    }
+                },
+                {
+                    "percolate" : {
+                        "field" : "query",
+                        "document" : {
+                            "message" : "tulip flower"
+                        },
+                        "name": "query2" 
+                    }
+                }
+            ]
+        }
+    }
+}
+响应如下
+  {
+        "_index": "my-index",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 0.5753642,
+        "_source": {
+          "query": {
+            "match": {
+              "message": "bonsai tree"
+            }
+          }
+        },
+        "fields": {
+          "_percolator_document_slot_query1": [ 0 ]  返回的属于query1  如果查询时没有指定name参数，那么在一个请求中存在多个percolate查询如，会把percolate查询对应的field字段的名字添加到后面进行标识
+        }
+      }
+    ]
+
+工作原理：将文档索引到配置了percolator字段类型映射的索引时，文档的查询部分将被解析为Lucene查询并存储到Lucene索引中。查询的二进制表示被存储同时也分析查询的词项并将其存储到索引字段中。在搜索时，请求中指定的文档被解析为Lucene文档，并存储在内存中的临时Lucene索引中。这个内存中的索引只能保存这一个文档，并为此进行了优化。在此之后，基于内存中索引中的词项构建特殊查询，该索引根据候选Percolator查询的索引查询词项选择候选Percolator查询。然后，如果这些查询实际匹配，则由内存中的索引进行计算。候选percolator查询匹配的选择是匹配查询的执行过程中的一个重要性能优化，因为它可以显著地减少内存索引需要评估的候选匹配的数目。percolator查询可以做到这一点的原因是因为在索引percolator查询中，查询词项被提取并用percolator查询索引。遗憾的是，percolator无法从所有查询中提取词项（例如，通配符或geo_shape查询），因此在某些情况下，过滤器无法执行选择优化（例如，如果在布尔查询的必需子句中定义了不支持的查询，或者不支持的查询是percolator 文档中的唯一查询）这些查询被percolator标识，并且可以通过运行以下搜索找到：
+GET /_search
+{
+  "query": {
+    "term" : {
+      "query.extraction_result" : "failed"
+    }
+  }
+}
+The above example assumes that there is a query field of type percolator in the mappings.
+
+given the design of percolation, it often makes sense to use separate indices for the percolate queries and documents being percolated, as opposed to a single index as we do in examples. There are a few benefits to this approach:
+    Because percolate queries contain a different set of fields from the percolated documents, using two separate indices allows for fields to be stored in a denser, more efficient way.
+    Percolate queries do not scale in the same way as other queries, so percolation performance may benefit from using a different index configuration, like the number of primary shards. 
+考虑到percolation的设计，对于 percolate 查询和 percolate 文档使用单独的索引通常是有意义的，而不像我们在示例中那样使用单个索引。 这种方法有一些好处：
+     由于percolate查询包含来自  percolated文档的不同字段集，因此使用两个单独的索引允许以更密集，更有效的方式存储字段。
+     Percolate查询的扩展方式与其他查询的扩展方式不同，因此使用不同的索引配置（如主分片数）可能会使渗透性能受益。
