@@ -1,0 +1,541 @@
+Elasticsearch支持两种类型的地理数据：支持纬度/经度的geo_point字段和支持点，线，圆，多边形，多边形等的geo_shape字段。
+地理查询分为
+geo_shape ：finds documents with geo-shapes which either intersect, are contained by, or do not intersect with the specified geo-shape查找具有地理形状的文档，这些地理形状要么与指定的地理形状相交，要么包含，要么不与指定的地理形状相交。
+geo_polygon ： query Find documents with geo-points within the specified polygon. 在指定的多边形内查找包含地理点的文档
+geo_bounding_box ：Finds documents with geo-points that fall into the specified rectangle.  查找具有落入指定矩形范围内地理点的文档. 
+geo_distance ：   Finds documents with geo-points within the specified distance of a central point. 查找在距指定中心点指定距离内的文档。
+
+
+Geo-Shape datatype :geo_shape数据类型有助于使用任意地理形状（如矩形和多边形）进行索引和搜索。 当被索引的数据或正在执行的查询包含除了点之外的形状时,应该使用它。字段类型为geo_shape时，可以指定以下参数：
+tree
+要使用的PrefixTree实现的名称：GeohashPrefixTree的geohash和QuadPrefixTree的quadtree。
+默认geohash
+precision
+可以使用此参数代替tree_levels为tree_levels参数设置适当的值。 该值指定所需的精度，Elasticsearch将计算最佳tree_levels值以保证此精度。 该值应为数字，后跟可选的距离单位。 有效距离单位包括：in，inch，yd，yard，mi，miles，km，km，m，meters，cm，cm，mm，mm
+默认为meters
+tree_levels
+PrefixTree使用的最大层数。 这可用于控制形状表示的精度，从而控制索引的项数。 默认为所选PrefixTree实现的默认值。 由于此参数需要对底层实现有一定程度的理解，因此用户可以使用precision参数。 但是，Elasticsearch仅在内部使用tree_levels参数，即使您使用precision参数，也是通过映射API返回的参数
+50m
+strategy
+strategy参数定义了如何在索引和搜索时表示形状的方法。 它还会影响可用功能，因此建议让Elasticsearch自动设置此参数。 有两种策略可供选择：recursive 和term。 term策略（points_only参数将自动设置为true）仅支持点类型的地理位置，且只支持INTERSECTS类型的查询，而recursive策略支持所有形状类型，支持的查询有INTERSECTS, DISJOINT, WITHIN, CONTAINS
+recursive
+distance_error_pct
+用作PrefixTree的提示，告诉它应该有多精确。 默认值为0.025（2.5％），最大支持值为0.5。 性能注意：如果明确定义了precision或tree_level定义，则此值将默认为0。 这保证了映射中定义的级别的空间精度。 这可能导致具有低误差的高分辨率形状的占用过多的内存（例如，在1m处具有<0.001误差的大形状）。 为了提高索引性能（以查询准确性为代价），明确定义tree_level或precision以及合理的distance_error_pct，注意大型形状会有更大的误报
+0.025
+orientation
+（可选）定义如何解释多边形/多边形的顶点顺序。 此参数定义两个坐标系规则之一（右手或左手），每个规则可以用三种不同的方式指定。 1.右手规则：右，ccw，逆时针，2。左手规则：左，顺时针，顺时针。 默认方向（逆时针方向）符合OGC标准，该标准以逆时针顺序定义外环顶点，内环（顶点）以顺时针顺序排列。 在geo_shape映射中设置此参数会显式设置geo_shape字段的坐标列表的顶点顺序，但可以在每个单独的GeoJSON或WKT文档中重写。
+ccw
+points_only
+Setting this option to true (defaults to false) configures the geo_shape field type for point shapes only (NOTE: Multi-Points are not yet supported). This optimizes index and search performance for the geohash and quadtree when it is known that only points will be indexed. At present geo_shape queries can not be executed on geo_point field types. This option bridges the gap by improving point performance on a geo_shape field so that geo_shape queries are optimal on a point only field.
+false
+ignore_malformed
+如果为true，则忽略格式错误的GeoJSON或WKT形状。 如果为false（默认），格式错误的GeoJSON和WKT形状会抛出异常并拒绝整个文档。
+false
+ignore_z_value
+如果为true（默认），将接受三个维度点，但仅索引纬度和经度值; 第三个维度被忽略了。 如果为false，则包含任何超过纬度和经度（二维）值的地理点会抛出异常并拒绝整个文档。
+true
+
+
+
+
+
+为了有效地表示索引中的形状，使用PrefixTree的实现将形状转换为表示网格方块（通常称为“栅格”）的一系列散列。 树概念来自于PrefixTree使用多个网格层这一事实，每个网格层都具有越来越高的精度来表示地球。 这可以被认为是在更高的缩放级别上增加地图或图像的细节水平。
+GeohashPrefixTree - 使用Geohashes表示地理位置。 Geohashes是纬度和经度交错位的base32编码字符串。 因此哈希越长，它就越精确。 添加到geohash的每个字符代表另一个树级别，并为geohash添加5位精度。 geohash表示矩形区域，并具有32个子矩形。 Elasticsearch中的最大级别数为24
+QuadPrefixTree - 使用四叉树作为网格方块。 与geohash类似，四叉树交错纬度和经度的位，结果散列是一个位集。 四叉树中的树级表示该位组中的2位，每个坐标一个。 Elasticsearch中四叉树的最大级别为50。
+地理形状输入结构GeoJSON or Well-Known Text (WKT) format
+
+GeoJSON Type 
+WKT Type 
+Elasticsearch Type 
+Description
+Point
+POINT
+point
+A single geographic coordinate. Note: Elasticsearch uses WGS-84 coordinates only.
+LineString
+LINESTRING
+linestring
+An arbitrary line given two or more points.
+Polygon
+POLYGON
+polygon
+A closed polygon whose first and last point must match, thus requiring n + 1 vertices to create an n-sided polygon and a minimum of 4 vertices.
+MultiPoint
+MULTIPOINT
+multipoint
+An array of unconnected, but likely related points.
+MultiLineString
+MULTILINESTRING
+multilinestring
+An array of separate linestrings.
+MultiPolygon
+MULTIPOLYGON
+multipolygon
+An array of separate polygons.
+GeometryCollection
+GEOMETRYCOLLECTION
+geometrycollection
+A GeoJSON shape similar to the multi* shapes except that multiple types can coexist (e.g., a Point and a LineString).
+N/A
+BBOX
+envelope
+A bounding rectangle, or envelope, specified by specifying only the top left and bottom right points.
+N/A
+N/A
+circle
+A circle specified by a center point and radius with units, which default to METERS.
+
+
+在GeoJSON和WKT、Elasticsearch中，正确的坐标顺序是坐标数组中的longitude经度，latitude 纬度（X，Y）。 这与通常使用口语纬度，经度（Y，X）的许多地理空间API（例如，Google地图）不同。
+
+PUT /example
+{
+    "mappings": {
+        "doc": {
+            "properties": {
+                "location": {
+                    "type": "geo_shape",
+                    "tree": "quadtree",
+                    "precision": "100m"
+                }
+            }
+        }
+    }
+}
+
+Point
+POST /example/doc
+{
+    "location" : {
+        "type" : "point",
+        "coordinates" : [-77.03653, 38.897676]
+    }
+}
+下面是一个WKT中的点
+POST /example/doc
+{
+    "location" : "POINT (-77.03653 38.897676)"
+}
+
+LineStringe ：由两个或多个位置的数组定义的线串。 通过仅指定两个点，线串将表示直线。 指定两个以上的点可创建任意路径。 以下是GeoJSON中LineString的示例。
+POST /example/doc
+{
+    "location" : {
+        "type" : "linestring",
+        "coordinates" : [[-77.03653, 38.897676], [-77.009051, 38.889939]]
+    }
+}
+以下是WKT中的lineString
+POST /example/doc
+{
+    "location" : "LINESTRING (-77.03653 38.897676, -77.009051 38.889939)"
+}
+
+Polygon : 多边形由点列表定义。 每个列表中的第一个和最后一个点必须相同（必须关闭多边形）。 以下是GeoJSON中的Polygon示例。
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "coordinates" : [
+            [ [100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0] ]
+        ]
+    }
+}
+WKT中的Polygon
+POST /example/doc
+{
+    "location" : "POLYGON ((100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0, 100.0 0.0))"
+}
+
+第一个数组表示多边形的外边界，其他数组表示内部形状（“孔”）。 以下是带孔的多边形的GeoJSON示例：
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "coordinates" : [
+            [ [100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0] ],
+            [ [100.2, 0.2], [100.8, 0.2], [100.8, 0.8], [100.2, 0.8], [100.2, 0.2] ]
+        ]
+    }
+}
+
+POST /example/doc
+{
+    "location" : "POLYGON ((100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0, 100.0 0.0), (100.2 0.2, 100.8 0.2, 100.8 0.8, 100.2 0.8, 100.2 0.2))"
+}
+
+WKT不强制顶点的特定顺序，因此日期线和极点周围可能存在不明确的多边形。geojson要求外部多边形必须是逆时针的，内部形状必须是顺时针的，这符合开放地理空间联盟（ogc）顶点排序的简单功能访问规范。Elasticsearch接受顺时针和逆时针多边形，如果它们看起来不穿过日期线（即它们交叉的经度小于180°），但是对于穿过日期线的多边形（or for other polygons wider than 180°），Elasticsearch需要顶点排序 遵守OGC和GeoJSON规范。 否则，可能会创建一个非预期的多边形，并返回意外的查询/过滤结果。以下提供了模糊多边形的示例。 Elasticsearch将应用GeoJSON标准来消除歧义，从而产生跨越日期线的多边形。
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "coordinates" : [
+            [ [-177.0, 10.0], [176.0, 15.0], [172.0, 0.0], [176.0, -15.0], [-177.0, -10.0], [-177.0, 10.0] ],
+            [ [178.2, 8.2], [-178.8, 8.2], [-180.8, -8.8], [178.2, 8.8] ]
+        ]
+    }
+}
+
+设置geo_shape映射时可以定义方向参数。 这将定义映射的geo_shape字段上的坐标列表的顶点顺序。 它也可以在每个文档上覆盖。 以下是覆盖文档方向的示例：
+POST /example/doc
+{
+    "location" : {
+        "type" : "polygon",
+        "orientation" : "clockwise",
+        "coordinates" : [
+            [ [100.0, 0.0], [100.0, 1.0], [101.0, 1.0], [101.0, 0.0], [100.0, 0.0] ]
+        ]
+    }
+}
+MultiPoint :
+POST /example/doc
+{
+    "location" : {
+        "type" : "multipoint",
+        "coordinates" : [
+            [102.0, 2.0], [103.0, 2.0]
+        ]
+    }
+}
+
+POST /example/doc
+{
+    "location" : "MULTIPOINT (102.0 2.0, 103.0 2.0)"
+}
+
+MultiLineString :
+POST /example/doc/13
+{
+    "location" : {
+        "type" : "multilinestring",
+        "coordinates" : [
+            [ [102.0, 2.0], [103.0, 2.0], [103.0, 3.0], [102.0, 3.0] ],
+            [ [100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0] ],
+            [ [100.2, 0.2], [100.8, 0.2], [100.8, 0.8], [100.2, 0.8] ]
+        ]
+    }
+}
+
+POST /example/doc/14
+{
+    "location" : "MULTILINESTRING ((102.0 2.0, 103.0 2.0, 103.0 3.0, 102.0 3.0), (100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0), (100.2 0.2, 100.8 0.2, 100.8 0.8, 100.2 0.8))"
+}
+
+MultiPolygon : 第二个多边形包含一个内部多边形（孔）
+POST /example/doc/15
+{
+    "location" : {
+        "type" : "multipolygon",
+        "coordinates" : [
+            [ [[102.0, 2.0], [103.0, 2.0], [103.0, 3.0], [102.0, 3.0], [102.0, 2.0]] ],
+            [ [[100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0]],
+              [[100.2, 0.2], [100.8, 0.2], [100.8, 0.8], [100.2, 0.8], [100.2, 0.2]] ]
+        ]
+    }
+}
+POST /example/doc/16
+{
+    "location" : "MULTIPOLYGON (((102.0 2.0, 103.0 2.0, 103.0 3.0, 102.0 3.0, 102.0 2.0)), ((100.0 0.0, 101.0 0.0, 101.0 1.0, 100.0 1.0, 100.0 0.0), (100.2 0.2, 100.8 0.2, 100.8 0.8, 100.2 0.8, 100.2 0.2)))"
+}
+
+Geometry Collection : 
+
+POST /example/doc/17
+{
+    "location" : {
+        "type": "geometrycollection",
+        "geometries": [
+            {
+                "type": "point",
+                "coordinates": [100.0, 0.0]
+            },
+            {
+                "type": "linestring",
+                "coordinates": [ [101.0, 0.0], [102.0, 1.0] ]
+            }
+        ]
+    }
+}
+
+POST /example/doc/18
+{
+    "location" : "GEOMETRYCOLLECTION (POINT (100.0 0.0), LINESTRING (101.0 0.0, 102.0 1.0))"
+}
+
+Envelope : 包含形状的左上角和右下角的坐标，以表示格式的边界矩形：
+POST /example/doc/19
+{
+    "location" : {
+        "type" : "envelope",
+        "coordinates" : [ [100.0, 1.0], [101.0, 0.0] ]
+    }
+}
+下面是WKT BBOX类型的Envelope，
+POST /example/doc/20
+{
+    "location" : "BBOX (100.0, 102.0, 2.0, 0.0)"  点的顺序为minLon最小经度, maxLon最大经度, maxLat最大纬度, minLat最小纬度. 
+}
+
+
+Circle ：包括圆点与半径
+POST /example/doc
+{
+    "location" : {
+        "type" : "circle",
+        "coordinates" : [101.0, 1.0],
+        "radius" : "100m"
+    }
+}
+
+由于形状的复杂输入结构和索引表示，目前无法对形状进行排序或直接检索其字段。 geo_shape值只能通过_source字段检索。
+
+
+Geo Bounding Box Query ：允许使用边界框基于点位置过滤命中的查询,假设以下索引文档：
+PUT /my_locations
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "pin": {
+                    "properties": {
+                        "location": {
+                            "type": "geo_point"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+PUT /my_locations/_doc/1
+{
+    "pin" : {
+        "location" : {
+            "lat" : 40.12,
+            "lon" : -71.34
+        }
+    }
+}
+GET /_search
+{
+    "query": {
+        "bool" : {
+            "must" : {
+                "match_all" : {}
+            },
+            "filter" : {  过滤器可以处理每个文档的多个位置/点。 一旦单个位置/点与过滤器匹配，文档将包含在过滤器中
+                "geo_bounding_box" : {
+                    "pin.location" : {  指定查询的字段
+                        "top_left" : {
+                            "lat" : 40.73,
+                            "lon" : -74.1
+                        },
+                        "bottom_right" : {
+                            "lat" : 40.01,
+                            "lon" : -71.12
+                        }
+                    }，
+               "type" : "indexed"   geo_bounding_box默认情况下为memory，这意味着在内存中检查doc是否在边界框范围内。 在某些情况下，indexed选项的执行速度会更快（但请注意，在这种情况下，geo_point类型必须具有lat和lon索引）。 请注意，使用索引选项时，不支持每个文档字段的多个位置。
+                }
+            }
+        }
+    }
+}
+可以接受多种类型的位置信息，
+1、Lat Lon As Properties
+"pin.location" : {
+                        "top_left" : {
+                            "lat" : 40.73,
+                            "lon" : -74.1
+                        },
+                        "bottom_right" : {
+                            "lat" : 40.01,
+                            "lon" : -71.12
+                        }
+                    }
+2、Lat Lon As Array
+"pin.location" : {
+                        "top_left" : [-74.1, 40.73],
+                        "bottom_right" : [-71.12, 40.01]
+                    }
+3、Lat Lon As String
+"pin.location" : {
+                        "top_left" : "40.73, -74.1",
+                        "bottom_right" : "40.01, -71.12"
+                    }
+4、Bounding Box as Well-Known Text (WKT)
+"pin.location" : {
+                        "wkt" : "BBOX (-74.1, -71.12, 40.73, 40.01)"
+                    }
+
+5、Geohash
+"pin.location" : {
+                        "top_left" : "dr5r9ydj2y73",
+                        "bottom_right" : "drj7teegpus6"
+                    }
+6、Vertices：边界框的顶点可以由top_left和bottom_right设置，也可以由top_right和bottom_left参数设置。 更多名称topLeft，bottomRight，topRight和bottomLeft都受支持。 可以使用简单名称top，left，bottom和right分别设置值，而不是成对设置值
+"pin.location" : {
+                        "top" : 40.73,
+                        "left" : -74.1,
+                        "bottom" : 40.01,
+                        "right" : -71.12
+                    }
+
+注意：Geopoints的精度有限，并且在索引时总是向下舍入。 在查询边界框的上边界向下舍入，而下边界向上舍入。 因此，由于舍入误差，沿着下边界（边界框的左边缘和下边缘）的点可能不会进入边界框。 同时，查询可能选中上边界（顶边和右边）旁边的点，即使它们位于边缘稍外。 
+
+Geo Distance Query ：过滤仅包含与指定地理位置（点）相距特定距离内的匹配的文档，geo_distance过滤器可以处理每个文档的多个位置/点。 一旦单个位置/点与过滤器匹配，文档将包含在过滤器中。
+PUT /my_locations
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "pin": {
+                    "properties": {
+                        "location": {
+                            "type": "geo_point"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+PUT /my_locations/_doc/1
+{
+    "pin" : {
+        "location" : {
+            "lat" : 40.12,
+            "lon" : -71.34
+        }
+    }
+}
+
+GET /my_locations/_search
+{
+    "query": {
+        "bool" : {
+            "must" : {
+                "match_all" : {}
+            },
+            "filter" : {
+                "geo_distance" : {
+                    "distance" : "200km",
+                    "distance_type": "plane", 
+                    "_name":"aa",  标识查询，给查询取个名字？
+                    "validation_method":"IGNORE_MALFORMED",
+                    "pin.location" : {
+                        "lat" : 40,
+                        "lon" : -70
+                    }
+                }
+            }
+        }
+    }
+}
+geo_distance支持以下选项
+distance：圆的半径以指定位置为中心。 落入该圆圈的点被认为是匹配的。 距离可以以各种单位指定
+distance_type：如何计算距离。 可以是 arc 弧形（默认）或 plane平面（更快，但在长距离和靠近极点时不准确）
+_name：用于标识查询的可选名称字段
+validation_method：设置为IGNORE_MALFORMED以接受具有无效纬度或经度的地理点，设置为COERCE以另外尝试并推断正确的坐标（默认为STRICT）。
+结果如下：
+"hits": [
+      {
+        "_index": "my_locations",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 1,
+        "_source": {
+          "pin": {
+            "location": {
+              "lat": 40.12,
+              "lon": -71.34
+            }
+          }
+        },
+        "matched_queries": [
+          "aa"
+        ]
+      }
+    ]
+支持多种类型的点
+1、Lat Lon As Properties
+"geo_distance" : {
+                    "distance" : "12km",
+                    "pin.location" : {
+                        "lat" : 40,
+                        "lon" : -70
+                    }
+                }
+2、Lat Lon As Array ：Format in [lon, lat], note, the order of lon/lat here in order to conform with GeoJSON
+"geo_distance" : {
+                    "distance" : "12km",
+                    "pin.location" : [-70, 40]
+                }
+3、Lat Lon As String ：Format in lat,lon.
+"geo_distance" : {
+                    "distance" : "12km",
+                    "pin.location" : "40,-70"
+                }
+4、Geohash
+"geo_distance" : {
+                    "distance" : "12km",
+                    "pin.location" : "drm3btev3e86"
+                }
+
+
+Geo Polygon Query :返回包含仅在指定多边形点内的点的文档
+GET /_search
+{
+    "query": {
+        "bool" : {
+            "must" : {
+                "match_all" : {}
+            },
+            "filter" : {
+                "geo_polygon" : {
+                    "person.location" : {
+                        "points" : [
+                            {"lat" : 40, "lon" : -70},
+                            {"lat" : 30, "lon" : -80},
+                            {"lat" : 20, "lon" : -90}
+                        ]
+                    }
+                }
+            }
+        }
+    }
+}
+geo_polygon支持以下选项：
+_name：用于标识查询的可选名称字段
+validation_method：设置为IGNORE_MALFORMED以接受具有无效纬度或经度的地理点，设置为COERCE以另外尝试并推断正确的坐标（默认为STRICT）。
+多边形点支持形式
+1、Lat Long as Array  Format as [lon, lat]
+"geo_polygon" : {
+                    "person.location" : {
+                        "points" : [
+                            [-70, 40],
+                            [-80, 30],
+                            [-90, 20]
+                        ]
+                    }
+
+2、Lat Lon as String   Format in lat,lon.
+"geo_polygon" : {
+                    "person.location" : {
+                        "points" : [
+                            "40, -70",
+                            "30, -80",
+                            "20, -90"
+                        ]
+                    }
+
+3、Geohash
+"geo_polygon" : {
+                    "person.location" : {
+                        "points" : [
+                            "drn5x1g8cu2y",
+                            "30, -80",
+                            "20, -90"
+                        ]
+                    }
