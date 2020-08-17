@@ -1,0 +1,696 @@
+Tokenizers : tokenizer 接收字符流，将其分解为独立的tokens（通常是单个单词），并输出a stream of tokens。 例如，只要看到任何空格，whitespace tokenizer 就会将文本分成tokens 。 它将转换文本“Quick brown fox!” 成词项[Quick, brown, fox!]。tokenizer还负责记录每个词项的顺序或位置（用于短语和单词邻近查询）以及该词项表示的原始单词的开始和结束字符偏移（用于突出显示搜索片段）。
+Elasticsearch 内置了一系列的tokenizers ，使用这些tokenizers 可以构建自定义的tokenizers 。
+基于单词的tokenizers 通常用于将文本拆分成独立的单词。如：
+Standard Tokenizer ：根据Unicode文本分割算法所定义的边界将文本划分为词项，如Unicode文本分割算法所定义。 它删除了大多数标点符号。 它是大多数语言的最佳选择。
+Letter Tokenizer ：在遇到非字母的字符时将文本拆分成词项。
+Lowercase Tokenizer ：在Letter Tokenizer 的基础上将词项全部转为小写
+Whitespace Tokenizer ：在遇到空格时将文本拆分成词项。
+UAX URL Email Tokenizer ：与Standard Tokenizer 类似，除了它将URL和电子邮件地址识别为单个词项。
+Classic Tokenizer ：基于语法的英文tokenizer
+Thai Tokenizer : 将泰语文本拆分成词项
+
+
+Partial Word Tokenizers ：These tokenizers break up text or words into small fragments, for partial word matching（这些标记化器将文本或单词分解成小片段，用于部分单词匹配）如：
+N-Gram Tokenizer ：The ngram tokenizer can break up text into words when it encounters any of a list of specified characters (e.g. whitespace or punctuation), then it returns n-grams of each word: a sliding window of continuous letters, e.g. quick → [qu, ui, ic, ck] （当ngram tokenizer遇到指定字符列表中的任何一个（例如空格或标点符号）时，它可以将文本分解为单词，然后它返回每个单词的n-gram：连续字母的滑动窗口，例如， quick→[qu，ui，ic，ck]）
+Edge N-Gram Tokenizer ：The edge_ngram tokenizer can break up text into words when it encounters any of a list of specified characters (e.g. whitespace or punctuation), then it returns n-grams of each word which are anchored to the start of the word, e.g. quick → [q, qu, qui, quic, quick] （edge_ngram标记器可以在遇到任何指定字符列表（例如空格或标点符号）时将文本分解为单词，然后返回锚定到单词开头的每个单词的n-gram，例如， quick→[q，qu，qui，quic，quick]）
+
+
+Structured Text Tokenizers（结构化文本Tokenizers）：The following tokenizers are usually used with structured text like identifiers, email addresses, zip codes, and paths, rather than with full text:（以下tokenizers通常与结构化文本一起使用，例如标识符，电子邮件地址，邮政编码和路径，而不是全文）如：
+Keyword Tokenizer ：是一个“noop”标记生成器，它接受给定的任何文本，产生一个与输入的文本完全一样token。它可以与 lowercase token filters结合使用，以便将产生的token全部都转换成小写。
+Pattern Tokenizer : The pattern tokenizer uses a regular expression to either split text into terms whenever it matches a word separator, or to capture matching text as terms.使用正则表达式将文本分割成词项，只要它与单词分隔符匹配，或者捕获匹配文本作为词项。
+Simple Pattern Tokenizer ：The simple_pattern tokenizer uses a regular expression to capture matching text as terms. It uses a restricted subset of regular expression features and is generally faster than the pattern tokenizer.（使用正则表达式将匹配的文本作为词项捕获。它使用正则表达式功能的受限子集，并且通常比pattern tokenizer更快。）
+Char Group Tokenizer ：The char_group tokenizer is configurable through sets of characters to split on, which is usually less expensive than running regular expressions. 
+Simple Pattern Split Tokenizer ：The simple_pattern_split tokenizer uses the same restricted regular expression subset as the simple_pattern tokenizer, but splits the input at matches rather than returning the matches as terms.（ simple_pattern_split tokenizer使用与simple_pattern tokenizer相同的受限正则表达式子集，但在匹配时拆分输入而不是将匹配作为术语返回）
+Path Tokenizer ：The path_hierarchy tokenizer takes a hierarchical value like a filesystem path, splits on the path separator, and emits a term for each component in the tree, e.g. /foo/bar/baz → [/foo, /foo/bar, /foo/bar/baz ]（ path_hierarchy tokenizer采用类似文件系统路径的分层值，在路径分隔符上拆分，并为树中的每个组件发出一个词项，例如， / foo / bar / baz→[/ foo，/ foo / bar，/ foo / bar / baz]）. 
+
+
+
+
+
+Standard Tokenizer : standard tokenizer 提供基于语法的tokenization（基于Unicode文本分割算法，如Unicode标准附件＃29中所规定），适用于大多数语言。如：
+POST _analyze
+{
+  "tokenizer": "standard",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：
+[ The, 2, QUICK, Brown, Foxes, jumped, over, the, lazy, dog's, bone ]
+
+standard tokenizer接受max_token_length配置：最大token长度。 如果看到超过此长度的token，则以max_token_length间隔进行分割。 默认为255。
+如：
+
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "standard",
+          "max_token_length": 5
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：
+
+[ The, 2, QUICK, Brown, Foxes, jumpe, d, over, the, lazy, dog's, bone ]
+
+
+
+
+
+
+
+
+
+Letter Tokenizer ：只要遇到不是字母的字符，字母标记器就会将文本分解为术语。 它对大多数欧洲语言来说都能正常分隔，但对于某些亚洲语言来说却是一项糟糕的，因为其中的单词不是用空格分隔的。
+POST _analyze
+{
+  "tokenizer": "letter",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：
+[ The, QUICK, Brown, Foxes, jumped, over, the, lazy, dog, s, bone ]
+letter tokenizer没有可配置的选项。
+
+
+
+
+
+
+
+
+Lowercase Tokenizer ：lowercase tokenizer就像letter tokenizer一样，只要遇到不是字母的字符就会将文本分成词项，但它也会将所有和词项转换为小写。 它在功能上等同于letter tokenizer与 lowercase token filter的组合，但由于它在单个过程中执行两个步骤，因此效率更高。
+POST _analyze
+{
+  "tokenizer": "lowercase",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：
+[ the, quick, brown, foxes, jumped, over, the, lazy, dog, s, bone ]
+lowercase tokenizer也没有可配置的选项。
+
+
+
+
+
+
+Whitespace Tokenizer ：whitespace tokenizer在遇到空格时就将文本拆分成词项
+POST _analyze
+{
+  "tokenizer": "whitespace",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：
+[ The, 2, QUICK, Brown-Foxes, jumped, over, the, lazy, dog's, bone. ]
+whitespace tokenizer支持max_token_length配置：最大词项长度，如果词项超过这个长度，则以max_token_length这间隔对词项进行拆分，默认为255
+
+
+
+
+
+
+
+
+
+
+UAX URL Email Tokenizer :uax_url_email tokenizer 与standard tokenizer 相似，只不过uax_url_email tokenizer将Url地址或Email地址看作一个Token。例如
+POST _analyze
+{
+  "tokenizer": "uax_url_email",
+  "text": "Email me at john.smith@global-international.com"
+}结果如下：[ Email, me, at, john.smith@global-international.com ]
+而
+POST _analyze
+{
+  "tokenizer": "standard",
+  "text": "Email me at john.smith@global-international.com"
+}
+的结果如下：[ Email, me, at, john.smith, global, international.com ]
+
+uax_url_email tokenizer支持配置max_token_length选项：最大词项长度，如果词项超过这个长度，则以max_token_length这间隔对词项进行拆分，默认为255。
+例如：
+PUT my_index_uax_url_email_tokenizer
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "uax_url_email",
+          "max_token_length": 5
+        }
+      }
+    }
+  }
+}
+
+POST my_index_uax_url_email_tokenizer/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "john.smith@global-international.com"
+}结果如下：
+[ john, smith, globa, l, inter, natio, nal.c, om ]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Classic Tokenizer ：classic tokenizer 是一种基于语法的tokenizer，适用于英语语言文档。 此标记器具有启发式功能，可以对缩略词，公司名称，电子邮件地址和Internet主机名进行特殊处理。 但是，这些规则并不总是有效，并且除了英语之外，大多数语言的tokenizer都不能正常工作：
+It splits words at most punctuation characters, removing punctuation. However, a dot that’s not followed by whitespace is considered part of a token.（它会分割大多数标点字符的单词，删除标点符号。 但是，没有空格的点被视为令牌的一部分。） 
+It splits words at hyphens, unless there’s a number in the token, in which case the whole token is interpreted as a product number and is not split.（它会在连字符处拆分单词，除非令牌中有数字，在这种情况下，整个令牌被解释为产品编号而不会被拆分。） 
+It recognizes email addresses and internet hostnames as one token.（它将电子邮件地址和互联网主机名识别为一个令牌。） 例如：
+POST _analyze
+{
+  "tokenizer": "classic",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：[ The, 2, QUICK, Brown, Foxes, jumped, over, the, lazy, dog's, bone ]
+classic tokenizer 可以配置max_token_length参数：最大词项长度，如果词项超过这个长度，则以max_token_length这间隔对词项进行拆分，默认为255。例如，设置max_token_length为5
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "classic",
+          "max_token_length": 5
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}结果如下：
+[ The, 2, QUICK, Brown, Foxes, jumpe, d, over, the, lazy, dog's, bone ]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+NGram Tokenizer ：The ngram tokenizer first breaks text down into words whenever it encounters one of a list of specified characters, then it emits N-grams of each word of the specified length. N-grams are like a sliding window that moves across the word - a continuous sequence of characters of the specified length. They are useful for querying languages that don’t use spaces or that have long compound words, like German（ngram tokenizer在遇到指定字符列表中的任何一个字符时就将文本进行拆分，并且对每个拆分后得到的词项按类型滑动窗口那样按指定长度拆分，它们对于查询不使用空格或具有长复合词的语言非常有用，例如德语）.
+如果使用默认的设置，ngram tokenizer将文本看作是单个token ，并进行N-grams，长度最小为1，最大为2.如
+POST _analyze
+{
+  "tokenizer": "ngram",
+  "text": "Quick Fox"
+}结果如下：
+[ Q, Qu, u, ui, i, ic, c, ck, k, "k ", " ", " F", F, Fo, o, ox, x ]
+ ngram tokenizer可以支持以下配置：
+min_gram ：Minimum length of characters in a gram. Defaults to 1.  最小单位长度，默认为1
+max_gram ：Maximum length of characters in a gram. Defaults to 2
+token_chars ：Character classes that should be included in a token. Elasticsearch will split on characters that don’t belong to the classes specified. Defaults to [] (keep all characters)（应该包含在token中的字符类别，Elasticsearch将拆分不属于指定类别的字符。 默认为[]（保留所有字符））.字符类别可以是：
+letter —  for example a, b, ï or 京 ，
+digit —  for example 3 or 7 
+whitespace —  for example " " or "\n" 
+punctuation — for example ! or " 
+symbol —  for example $ or √ 
+通常将min_gram和max_gram设置为相同的值 长度越小，匹配的文档越多，但匹配的质量越低。 长度越长，匹配越具体。（长度为3）是一个很好的值。索引级别的设置index.max_ngram_diff控制max_gram和min_gram之间允许的最大差异。
+
+In this example, we configure the ngram tokenizer to treat letters and digits as tokens, and to produce tri-grams (grams of length 3):
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "ngram",
+          "min_gram": 3,
+          "max_gram": 3,
+          "token_chars": [
+            "letter",
+            "digit"
+          ]
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "2 Quick Foxes."
+}结果如下：
+[ Qui, uic, ick, Fox, oxe, xes ]     搞不明白
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Edge NGram Tokenizer ：The edge_ngram tokenizer first breaks text down into words whenever it encounters one of a list of specified characters, then it emits N-grams of each word where the start of the N-gram is anchored to the beginning of the word（每当遇到指定字符列表之一时，edge_ngram tokenizer首先将文本分解为单词，然后它发出每个单词的N-gram，其中N-gram的开始被锚定到单词的开头。）.Edge N-Grams are useful for search-as-you-type queries. When you need search-as-you-type for text which has a widely known order, such as movie or song titles, the completion suggester is a much more efficient choice than edge N-grams. Edge N-grams have the advantage when trying to autocomplete words that can appear in any order.
+With the default settings, the edge_ngram tokenizer treats the initial text as a single token and produces N-grams with minimum length 1 and maximum length 2:
+POST _analyze
+{
+  "tokenizer": "edge_ngram",
+  "text": "Quick Fox"
+}结果如下：[ Q, Qu ]          不明白
+
+默认的edge_ngram tokenizer几乎没有什么用，需要自定义配置，支持以下配置：
+min_gram ：Minimum length of characters in a gram. Defaults to 1.  最小单位长度，默认为1
+max_gram ：Maximum length of characters in a gram. Defaults to 2
+token_chars ：Character classes that should be included in a token. Elasticsearch will split on characters that don’t belong to the classes specified. Defaults to [] (keep all characters)（应该包含在token中的字符类别，Elasticsearch将拆分不属于指定类别的字符。 默认为[]（保留所有字符））.字符类别可以是：
+letter —  for example a, b, ï or 京 ，
+digit —  for example 3 or 7 
+whitespace —  for example " " or "\n" 
+punctuation — for example ! or " 
+symbol —  for example $ or √ 
+
+例如：we configure the edge_ngram tokenizer to treat letters and digits as tokens, and to produce grams with minimum length 2 and maximum length 10
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "edge_ngram",
+          "min_gram": 2,
+          "max_gram": 10,
+          "token_chars": [
+            "letter",
+            "digit"
+          ]
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "2 Quick Foxes."
+}
+结果如下：[ Qu, Qui, Quic, Quick, Fo, Fox, Foxe, Foxes ]      不明白  
+
+
+通常建议在索引时和搜索时使用相同的分析器。 在edge_ngram tokenizer的情况下，则不一样， 仅在索引时使用edge_ngram标记生成器才有意义，以确保部分单词可用于索引中的匹配。 在搜索时，只需搜索用户输入的词项，例如：Quick Fo（Usually we recommend using the same analyzer at index time and at search time. In the case of the edge_ngram tokenizer, the advice is different. It only makes sense to use the edge_ngram tokenizer at index time, to ensure that partial words are available for matching in the index. At search time, just search for the terms the user has typed in, for instance: Quick Fo.）。
+
+Below is an example of how to set up a field for search-as-you-type:
+PUT my_index_edge_ngram_tokenizer
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "autocomplete": {
+          "tokenizer": "autocomplete",
+          "filter": [
+            "lowercase"
+          ]
+        },
+        "autocomplete_search": {
+          "tokenizer": "lowercase"
+        }
+      },
+      "tokenizer": {
+        "autocomplete": {
+          "type": "edge_ngram",
+          "min_gram": 2,
+          "max_gram": 10,
+          "token_chars": [
+            "letter"
+          ]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "title": {
+          "type": "text",
+          "analyzer": "autocomplete",
+          "search_analyzer": "autocomplete_search"
+        }
+      }
+    }
+  }
+}
+
+PUT my_index_edge_ngram_tokenizer/_doc/1
+{
+  "title": "Quick Foxes"                The autocomplete analyzer indexes the terms [qu, qui, quic, quick, fo, fox, foxe, foxes]. 
+}
+
+
+GET my_index_edge_ngram_tokenizer/_search
+{
+  "query": {
+    "match": {
+      "title": {
+        "query": "Quick Fo",                    The autocomplete_search analyzer searches for the terms [quick, fo], both of which appear in the index. 
+        "operator": "and"
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Keyword Tokenizer ：关keyword tokenizer 一个“noop”标记生成器，它接受给定的任何文本，并输出与输入文本完全相同的单个词项。 它可以与token filters结合以标准化输出。
+POST _analyze
+{
+  "tokenizer": "keyword",
+  "text": "New York"
+}结果如下：[ New York ]
+keyword tokenizer可以配置buffer_size参数：The number of characters read into the term buffer in a single pass. Defaults to 256. The term buffer will grow by this size until all the text has been consumed. It is advisable not to change this setting（单次传递中读入术语缓冲区的字符数。 默认为256.，词项缓冲区将按此大小增长，直到读取完所有文本。 建议不要更改此设置）
+
+
+
+
+
+
+
+
+
+
+
+
+
+Pattern Tokenizer ：The pattern tokenizer uses a regular expression to either split text into terms whenever it matches a word separator, or to capture matching text as terms.The default pattern is \W+, which splits text whenever it encounters non-word characters（pattern tokenizer使用正则表达式在文本与单词分隔符匹配时将文本拆分为词项，或者将匹配文本作为词项捕获。默认模式是\ W +，它会在遇到非单词字符时拆分文本。）
+POST _analyze
+{
+  "tokenizer": "pattern",
+  "text": "The foo_bar_size's default is 5."
+}结果：[ The, foo_bar_size, s, default, is, 5 ]
+ pattern tokenizer支持以下配置
+pattern 
+A Java regular expression, defaults to \W+.  一个Java正则表达式，默认为 \W+
+flags 
+Java regular expression flags. Flags should be pipe-separated, eg "CASE_INSENSITIVE|COMMENTS". 
+group 
+Which capture group to extract as tokens. Defaults to -1 (split). 
+
+
+例如：我们将模式标记生成器配置为捕获用双引号括起来的值（忽略嵌入的转义引号\“）。正则表达式本身如下所示（we configure the pattern tokenizer to capture values enclosed in double quotes (ignoring embedded escaped quotes \"). The regex itself looks like this:）："((?:\\"|[^"]|\\")*)"， 在JSon中需要对\与“进行转文，转义为：\"((?:\\\\\"|[^\"]|\\\\\")+)\"
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "pattern",
+          "pattern": "\"((?:\\\\\"|[^\"]|\\\\\")+)\"",
+          "group": 1
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "\"value\", \"value with embedded \\\" quote\""
+}结果如下：[ value, value with embedded \" quote ]
+
+
+
+
+Char Group Tokenizer ：只要遇到定义集合中的任意字符，char_group tokenize就会将文本分解为词项。 它主要用于需要简单自定tokenization的情况，并且使用pattern tokenizer的开销很大时。
+char_group tokenizer 支持配置tokenize_on_chars参数：A list containing a list of characters to tokenize the string on. Whenever a character from this list is encountered, a new token is started. This accepts either single characters like eg. -, or character groups: whitespace, letter, digit, punctuation, symbol.（一个包含字符的列表，只要遇到此列表中的字符，就会拆分一个新的token。 这个列表接受单个字符，例如”-“ 或字符组：whitespace, letter, digit, punctuation, symbol。） 
+POST _analyze
+{
+  "tokenizer": {
+    "type": "char_group",
+    "tokenize_on_chars": [
+      "whitespace",
+      "-",
+      "\n"
+    ]
+  },
+  "text": "The QUICK brown-fox"
+}
+结果如下：
+{
+  "tokens": [
+    {
+      "token": "The",
+      "start_offset": 0,
+      "end_offset": 3,
+      "type": "word",
+      "position": 0
+    },
+    {
+      "token": "QUICK",
+      "start_offset": 4,
+      "end_offset": 9,
+      "type": "word",
+      "position": 1
+    },
+    {
+      "token": "brown",
+      "start_offset": 10,
+      "end_offset": 15,
+      "type": "word",
+      "position": 2
+    },
+    {
+      "token": "fox",
+      "start_offset": 16,
+      "end_offset": 19,
+      "type": "word",
+      "position": 3
+    }
+  ]
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Path Hierarchy Tokenizer ：path_hierarchy tokenizer 采用类似文件系统路径的层次结构值，在路径分隔符上拆分，并为树中的每个组件产生一个词项（The path_hierarchy tokenizer takes a hierarchical value like a filesystem path, splits on the path separator, and emits a term for each component in the tree.）。例如：
+
+POST _analyze
+{
+  "tokenizer": "path_hierarchy",
+  "text": "/one/two/three"
+}产生的词项：[ /one, /one/two, /one/two/three ]
+path_hierarchy tokenizer 支持以下配置：
+delimiter 
+The character to use as the path separator. Defaults to /.   路径分割字符，默认为/
+replacement 
+An optional replacement character to use for the delimiter. Defaults to the delimiter.   一个可选的字符，用于对delimiter进行替换，默认为delimiter本身
+buffer_size 
+The number of characters read into the term buffer in a single pass. Defaults to 1024. The term buffer will grow by this size until all the text has been consumed. It is advisable not to change this setting.（单次传递中读入术语缓冲区的字符数。 默认为1024.，词项缓冲区将按此大小增长，直到读取完所有文本。 建议不要更改此设置） 
+reverse 
+If set to true, emits the tokens in reverse order. Defaults to false. 
+skip 
+The number of initial tokens to skip. Defaults to 0（ 要跳过的初始tokens数。 默认为0）。
+
+
+
+例如 we configure the path_hierarchy tokenizer to split on - characters, and to replace them with /. The first two tokens are skipped:
+put my_index_path_hierarchy_tokenizer
+{
+  "settings":{
+    "analysis":{
+      "analyzer":{
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer":{
+         "my_tokenizer": {
+          "type": "path_hierarchy",
+          "delimiter": "-",
+          "replacement": "/",
+          "skip": 2
+        }
+      }
+    }
+  }
+}
+
+POST my_index_path_hierarchy_tokenizer/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "one-two-three-four-five"
+}结果如下：
+[ /three, /three/four, /three/four/five ]
+
+如果在定义tokenizer时，将reverse设置为true,那么结果如下：
+[ one/two/three/, two/three/, three/ ]
+
+
+
+
+
+
+
+
+
+
+
+
+Simple Pattern Tokenizer ：simple_pattern tokenizer 使用正则表达式将匹配的文本作为词项捕获，它支持的正则表达式功能集比pattern tokenize更受限制，但通常速度更快。This tokenizer does not support splitting the input on a pattern match, unlike the pattern tokenizer. To split on pattern matches using the same restricted regular expression subset, see the simple_pattern_split tokenizer（与模式标记生成器不同，此标记生成器不支持在模式匹配上拆分输入。 要使用相同的受限正则表达式子集拆分模式匹配，请参阅simple_pattern_split标记生成器。） .simple_pattern tokenizer中默认的pattern 是空字符，这样就不会产生词项，因此在任何情况下使用simple_pattern tokenizer时都应该使用非默认的pattern。
+simple_pattern tokenizer支持pattern参数配置：他是一个Lucence 正则表达式，默认为空字符串，
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "simple_pattern",
+          "pattern": "[0123456789]{3}"
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "fd-786-335-514-x"
+}结果如下：[ 786, 335, 514 ]
+
+
+
+
+
+
+
+
+
+
+
+
+
+Simple Pattern Split Tokenizer ：simple_pattern_split tokenizer 使用正则表达式将输入拆分为模式匹配项。 它支持的正则表达式功能集比 pattern tokenizer更受限制，but the tokenization is generally faster。simple_pattern_split tokenizer 不会从匹配项本身生成词项，而是在匹配处拆分词项。To produce terms from matches using patterns in the same restricted regular expression subset, see the simple_pattern tokenizer（要使用相同受限正则表达式子集中的模式从匹配中生成术语，请参阅simple_pattern标记生成器。）simple_pattern_split tokenizer的默认pattern 是空字符，它生成一个包含完整输入的词项（与keyword tokenizer一样）。 应始终使用非默认模式配置simple_pattern_split tokenizer。
+simple_pattern_split tokenizer 支持pattern配置：他是一个Lucence 正则表达式，默认为空字符串，
+
+例如，在下划线处拆分文本
+
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_analyzer": {
+          "tokenizer": "my_tokenizer"
+        }
+      },
+      "tokenizer": {
+        "my_tokenizer": {
+          "type": "simple_pattern_split",
+          "pattern": "_"
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_analyzer",
+  "text": "an_underscored_phrase"
+}
+结果如下：[ an, underscored, phrase ]
+
+
+
+
+
