@@ -1,0 +1,16 @@
+启动tomcat时cmd窗口一闪而过解决方法。
+
+首先排除Jdk，Tomcat等环境变量的配置后，
+一般通过startup.bat启动tomcat时流程是：startup->catalina->setclasspath->catalina 如果这3个bat文件里面有一个出现错误的话就是启动失败。
+先记事本打开startup.bat，找到最后一句话：:end，我们知道end表示结束的意思，:end是一个标记，我们在后面加上一句pause
+
+(暂停等待的意思)再次执行startup.bat，当我们按任意的键时cmd窗口又是一闪而过了。但是这已经确定了我们的环境变量都是正确的。
+
+
+为了更加详细的看到信息，我们再来更改一句：找到call "%EXECUTABLE%" start %CMD_LINE_ARGS% 把里面的start替换为run。
+call "%EXECUTABLE%" run %CMD_LINE_ARGS%
+
+:end
+pause
+
+再次启动时就可以看到启动失败的原因了，然后就可以根据失败原因进行调整了
