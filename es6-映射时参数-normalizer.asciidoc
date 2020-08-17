@@ -1,0 +1,91 @@
+normalizer :keyword字段的normalizer属性与分析器类似，只是它保证分析链产生单个标记。在索引keyword字段之前应用normalizer（规范化器），以及在通过诸如匹配查询的查询解析器或通过诸如词项查询来搜索keyword字段时。The normalizer is applied prior to indexing the keyword, as well as at search-time when the keyword field is searched via a query parser such as the match query or via a term level query such as the term query.
+PUT index_normalizer
+{
+  "settings": {
+    "analysis": {
+      "normalizer": {
+        "my_normalizer": {
+          "type": "custom",
+          "char_filter": [],
+          "filter": ["lowercase", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "foo": {
+          "type": "keyword",
+          "normalizer": "my_normalizer"
+        }
+      }
+    }
+  }
+}
+PUT index_normalizer/_doc/1
+{
+  "foo": "BÀR"
+}
+
+PUT index_normalizer/_doc/2
+{
+  "foo": "bar"
+}
+
+PUT index_normalizer/_doc/3
+{
+  "foo": "baz"
+}
+
+POST index_normalizer/_refresh
+
+GET index_normalizer/_search
+{
+  "query": {
+    "term": {
+      "foo": "BAR"
+    }
+  }
+}
+GET index_normalizer/_search
+{
+  "query": {
+    "match": {
+      "foo": "BAR"
+    }
+  }
+}
+上面的两个查询都返回文档1与2，因为在索引阶梯和查询时"BAR"被转换成"bar"，而且由于在索引时"BAR"被转换成"bar"，因此聚合时也不会有"BAR"，例如
+GET index_normalizer/_search
+{
+  "size": 0,
+  "aggs": {
+    "foo_terms": {
+      "terms": {
+        "field": "foo"
+      }
+    }
+  }
+}
+"hits": {
+    "total": 3,
+    "max_score": 0,
+    "hits": []
+  },
+  "aggregations": {
+    "foo_terms": {
+      "doc_count_error_upper_bound": 0,
+      "sum_other_doc_count": 0,
+      "buckets": [
+        {
+          "key": "bar",
+          "doc_count": 2
+        },
+        {
+          "key": "baz",
+          "doc_count": 1
+        }
+      ]
+    }
+  }
