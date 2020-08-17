@@ -1,0 +1,193 @@
+在像Elasticsearch这样的分布式系统中执行完整的SQL样式的连接查询非常昂贵。 相反，Elasticsearch提供两种形式的连接，nested query与has_child and has_parent queries 。nested query ：文档可能包含嵌套类型的字段。 这些字段用于索引对象数组，其中每个对象都可以作为独立文档查询（使用嵌套查询）。
+has_child和has_parent查询：    单个索引中的文档之间可以存在连接字段关系。 has_child查询返回其子文档与指定查询匹配的父文档，而has_parent查询返回其父文档与指定查询匹配的子文档。
+Nested Query ：嵌套查询允许查询嵌套对象/文档。 查询是针对嵌套对象/文档执行的，就像它们被索引为单独的文档一样。例如索引
+PUT /my_index
+{
+    "mappings": {
+        "_doc" : {
+            "properties" : {
+                "obj1" : {
+                    "type" : "nested"
+                }
+            }
+        }
+    }
+}
+
+GET /_search
+{
+    "query": {
+        "nested" : {
+            "path" : "obj1",
+            "score_mode" : "avg",
+            "query" : {
+                "bool" : {
+                    "must" : [
+                    { "match" : {"obj1.name" : "blue"} },
+                    { "range" : {"obj1.count" : {"gt" : 5}} }
+                    ]
+                }
+            }
+        }
+    }
+}
+查询path指向嵌套obj1路径，查询包括将在与直接路径匹配的嵌套文档上运行的查询，以及与根父文档的连接。 请注意，查询中引用的任何字段都必须使用完整路径.score_mode允许设置内部子项匹配如何影响父项的评分。 它默认为avg，但可以是sum，min，max和none。还有一个ignore_unmapped选项，当设置为true时，将忽略未映射的路径，并且不会匹配此查询的任何文档。 在查询可能具有不同映射的多个索引时，这非常有用。 设置为false（默认值）时，如果未映射路径，查询将引发异常.自动支持并检测多级嵌套，从而导致内部嵌套查询自动匹配相关嵌套级别（而不是根），如果它存在于另一个嵌套查询中。
+
+Has Child Query : has_child接受查询和要运行的子类型，并生成具有与查询匹配的子文档的父文档。与其他查询相比，has_child 是一个慢查询，因为它执行连接。 随着匹配的父文档数量的增加，性能会下降。 如果您关心查询性能，则不应使用此查询。例如
+GET /_search
+{
+    "query": {
+        "has_child" : {
+            "type" : "blog_tag",
+            "query" : {
+                "term" : {
+                    "tag" : "something"
+                }
+            }
+        }
+    }
+}
+
+has_child也支持评分。 支持的分数模式为min，max，sum，avg或none。 默认值为none，并产生与先前版本相同的行为。 如果将得分模式设置为none以外的其他值，则将所有匹配的子文档的得分聚合到关联的父文档中。 可以使用has_child查询中的score_mode字段指定分数类型
+GET /_search
+{
+    "query": {
+        "has_child" : {
+            "type" : "blog_tag",
+            "score_mode" : "min",
+            "query" : {
+                "term" : {
+                    "tag" : "something"
+                }
+            }
+        }
+    }
+}
+has_child查询允许您指定要将父文档匹配的最小和/或最大子项数匹配
+GET /_search
+{
+    "query": {
+        "has_child" : {
+            "type" : "blog_tag",
+            "score_mode" : "min",
+            "min_children": 2, 
+            "max_children": 10, 
+            "query" : {
+                "term" : {
+                    "tag" : "something"
+                }
+            }
+        }
+    }
+}
+ignore_unmapped选项设置为true时将忽略未映射的类型，并且不会匹配此查询的任何文档。 在查询可能具有不同映射的多个索引时，这非常有用。 设置为false（默认值）时，如果未映射类型，查询将引发异常。
+父文档无法通过常规排序选项按匹配子文档中的字段进行排序。 如果需要在子文档中按字段对父文档进行排序，则应使用function_score查询，然后按_score排序。
+GET /_search
+{
+    "query": {
+        "has_child" : {
+            "type" : "blog_tag",
+            "score_mode" : "max",
+            "query" : {
+                "function_score" : {
+                    "script_score": {
+                        "script": "_score * doc['click_count'].value" 按照子文档的click_count字段排序
+                    }
+                }
+            }
+        }
+    }
+}
+Has Parent Query ：
+has_parent查询接受查询和parent_type。 查询在父文档空间中执行，该父文档空间由parent_type指定。 此查询返回关联父项已匹配的子文档。 与其他查询相比，has_parent是一个慢查询，因为它执行连接。 随着匹配的父文档数量的增加，性能会下降。 如果您关心查询性能，则不应使用此查询。 但是，如果您碰巧使用此查询，则尽可能少地使用它。
+GET /_search
+{
+    "query": {
+        "has_parent" : {
+            "parent_type" : "blog",
+            "query" : {
+                "term" : {
+                    "tag" : "something"
+                }
+            }
+        }
+    }
+}
+
+has_parent 也支持评分。 “score”默认值为false，忽略父文档的分数。 在这种情况下，得分等于has_parent查询的提升（默认为1）。 如果“score”设置为true，则将匹配的父文档的分数聚合到属于匹配的父文档的子文档中。 
+GET /_search
+{
+    "query": {
+        "has_parent" : {
+            "parent_type" : "blog",
+            "score" : true,
+            "query" : {
+                "term" : {
+                    "tag" : "something"
+                }
+            }
+        }
+    }
+}
+
+ignore_unmapped 选项设置为true时，将忽略未映射的类型，并且不会匹配此查询的任何文档。 在查询可能具有不同映射的多个索引时，这非常有用。 设置为false（默认值）时，如果未映射类型，查询将引发异常。
+子文档无法通过常规排序选项按匹配父文档中的字段进行排序。 如果您需要在父文档中按字段对子文档进行排序，那么您应该使用function_score查询然后按_score排序，例如，按父文档的view_count 字段排序
+GET /_search
+{
+    "query": {
+        "has_parent" : {
+            "parent_type" : "blog",
+            "score" : true,
+            "query" : {
+                "function_score" : {
+                    "script_score": {
+                        "script": "_score * doc['view_count'].value"
+                    }
+                }
+            }
+        }
+    }
+}
+
+Parent Id Query ：parent_id查询可用于查找属于特定父级的子文档，例如有如下数据
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "my_join_field": {
+          "type": "join",
+          "relations": {
+            "my_parent": "my_child"
+          }
+        }
+      }
+    }
+  }
+}
+
+PUT my_index/_doc/1?refresh
+{
+  "text": "This is a parent document",
+  "my_join_field": "my_parent"
+}
+
+PUT my_index/_doc/2?routing=1&refresh
+{
+  "text": "This is a child document",
+  "my_join_field": {
+    "name": "my_child",
+    "parent": "1"
+  }
+}
+
+GET /my_index/_search
+{
+  "query": {
+    "parent_id": {
+      "type": "my_child",  type必须，指定字类型的名字
+      "id": "1"            id必须，指定父文档的Id
+    }
+  }
+}
+另外还有一个ignore_unmapped参数，如果为true，则忽略未定义的类型，同has_parent、has_child一样
