@@ -1,0 +1,320 @@
+所有的_cat命令后都可以带一个参数v表示会列出表格的头部（即每列数据的意思）
+如GET /_cat/master?v
+ip           heap.percent ram.percent cpu load_1m load_5m load_15m node.role master name
+10.116.41.71           34          99   2    1.26    0.93     0.83 mdi       -      node-master
+10.116.41.71           47          99   2    1.26    0.93     0.83 mdi       -      node-slave1
+127.0.0.1              34          99   3    1.26    0.93     0.83 mdi       *      node-slave2
+也可以指定返回的列名（用h参数，列名之间用逗号分隔），以及排序（s参数，列名之间用逗号分隔，默认为升级，如s=field1,field2:desc,field3，那么会按照field1升级，field2降序，field3升序进行排序）,另外format参数用于指定返回的格式（text默认、json、yml、smile、cbor）如：
+GET _cat/nodes?v&h=ip,heap.percent,name&s=ip,heap.percent:desc 响应如下：
+ip           heap.percent name  V参数显示列名，h参数控制只显示ip,heap.percent,name这三列
+10.116.41.71           40 node-slave1
+10.116.41.71           37 node-master
+127.0.0.1              45 node-slave2
+每个命令接受查询字符串help参数，该参数将输出可用列，但如果Url中已经有了其他的可选参数再添加help参数就会出错
+
+许多命令提供几种类型的数值输出，无论是字节、大小还是时间值。默认情况下，这些类型是人工格式的，例如，3.5mb而不是3763212。人工值不能进行数字排序，因此为了在顺序重要的地方对这些值进行操作，可以更改它。假设您想在集群中找到最大的索引（所有分片使用的存储空间，而不是文档数量）。/_cat/indexes API是理想的。我们只需要调整两件事。首先，我们要关闭人类模式。我们将使用字节级解析。然后，我们将使用适当的列将输出管道化为排序，在本例中是第八列。
+% curl '192.168.56.10:9200/_cat/indices?bytes=b' | sort -rnk8
+green wiki2 3 0 10000   0 105274918 105274918
+green wiki1 3 0 10000 413 103776272 103776272
+green foo   1 0   227   0   2065131   2065131
+If you want to change the time units, use time parameter.
+If you want to change the size units, use size parameter.
+If you want to change the byte units, use bytes parameter.
+
+/_cat/aliases：列出当前配置到索引上的别名，包括过滤器、路由等
+GET /_cat/aliases?v响应如下：
+alias  index filter routing.index routing.search
+alias1 test1 -      -            -
+alias2 test1 *      -            -
+alias3 test1 -      1            1
+alias4 test1 -      2            1,2
+表明alias2有一个过滤器，alias3与 alias4指定了路由，若想查看指定的别名信息（多个别名用逗号分隔），
+GET /_cat/aliases/aliases/alias1,alias2
+
+_cat/allocation：用于列出向每个数据节点分配多少分片以及它们使用多少磁盘空间的快照
+GET /_cat/allocation?v
+shards disk.indices disk.used disk.avail disk.total disk.percent host         ip           node
+    87        1.2gb   162.4gb    752.4gb    914.9gb           17 10.116.41.71 10.116.41.71 node-slave1
+    87        1.3gb   162.4gb    752.4gb    914.9gb           17 10.116.41.71 10.116.41.71 node-master
+    86      812.1mb   162.4gb    752.4gb    914.9gb           17 127.0.0.1    127.0.0.1    node-slave2
+     5                                                                                     UNASSIGNED
+
+/_cat/count：用于获取整个集群或者单个索引有多少文档，如
+GET /_cat/count?v响应如下：
+epoch      timestamp count
+1545788844 09:47:24  2996976
+其中epoch是当前秒时间
+单个索引
+GET /_cat/count/twitter?v
+epoch      timestamp count
+1545788889 09:48:09  1000
+注意：文档数量只统计活动文档的数量，并且不包括尚未由合并过程清理的已删除文档。
+
+_cat/fielddata：显示集群中每个数据节点上的fielddata当前使用多少堆内存。也可以通过fields参数查询指定的fielddata（GET _cat/fielddata?v&fields=aa）或者GET /_cat/fielddata/body,soul?v
+
+GET _cat/fielddata?v响应如下
+id                     host         ip           node        field                  size
+5wBZJaXGTAWJ0zhPmis2dA 127.0.0.1    127.0.0.1    node-slave2 my_joinFiled#question  352b
+5wBZJaXGTAWJ0zhPmis2dA 127.0.0.1    127.0.0.1    node-slave2 type                   456b
+5wBZJaXGTAWJ0zhPmis2dA 127.0.0.1    127.0.0.1    node-slave2 cluster_uuid          2.4kb
+qura5a1uTES2Bf8zD0yHNA 10.116.41.71 10.116.41.71 node-slave1 join#question          376b
+qura5a1uTES2Bf8zD0yHNA 10.116.41.71 10.116.41.71 node-slave1 type                   456b
+qura5a1uTES2Bf8zD0yHNA 10.116.41.71 10.116.41.71 node-slave1 cluster_uuid          2.3kb
+qura5a1uTES2Bf8zD0yHNA 10.116.41.71 10.116.41.71 node-slave1 my_joinFiled#question  376b
+WY0gs2W0RrGATSu8DaSXqg 10.116.41.71 10.116.41.71 node-master join#question          376b
+WY0gs2W0RrGATSu8DaSXqg 10.116.41.71 10.116.41.71 node-master my_joinFiled#question  728b
+WY0gs2W0RrGATSu8DaSXqg 10.116.41.71 10.116.41.71 node-master cluster_uuid          1016b
+
+GET _cat/fielddata?v&fields=type,cluster_uuid
+GET _cat/fielddata/type,cluster_uuid?v 这两个显示一 致
+id                     host         ip           node        field         size
+qura5a1uTES2Bf8zD0yHNA 10.116.41.71 10.116.41.71 node-slave1 type          456b
+qura5a1uTES2Bf8zD0yHNA 10.116.41.71 10.116.41.71 node-slave1 cluster_uuid 2.3kb
+5wBZJaXGTAWJ0zhPmis2dA 127.0.0.1    127.0.0.1    node-slave2 type          456b
+5wBZJaXGTAWJ0zhPmis2dA 127.0.0.1    127.0.0.1    node-slave2 cluster_uuid 2.4kb
+WY0gs2W0RrGATSu8DaSXqg 10.116.41.71 10.116.41.71 node-master cluster_uuid 1016b
+
+_cat/indices：命令提供每个索引的横截面。此信息跨越节点
+GET _cat/indices/bank?v
+health status index uuid                   pri rep docs.count docs.deleted store.size pri.store.size
+green  open   bank  Oyjj3MlgRp-9exQYf3d5TA   5   1       1000            0    964.7kb        482.2kb
+
+_cat/master：没有额外的参数，只是显示master节点的Id，IP，名字等信息，如
+GET /_cat/master?v 响应如下
+
+id                     host      ip        node
+5wBZJaXGTAWJ0zhPmis2dA 127.0.0.1 127.0.0.1 node-slave2
+
+
+_cat/nodeattrs：命令显示自定义节点属性。例如
+GET _cat/nodeattrs?v
+node        host         ip           attr              value
+node-slave1 10.116.41.71 10.116.41.71 ml.machine_memory 12482945024
+node-slave1 10.116.41.71 10.116.41.71 ml.max_open_jobs  20
+node-slave1 10.116.41.71 10.116.41.71 xpack.installed   true
+node-slave1 10.116.41.71 10.116.41.71 ml.enabled        true
+node-master 10.116.41.71 10.116.41.71 ml.machine_memory 12482945024
+node-master 10.116.41.71 10.116.41.71 ml.max_open_jobs  20
+node-master 10.116.41.71 10.116.41.71 xpack.installed   true
+node-master 10.116.41.71 10.116.41.71 ml.enabled        true
+node-slave2 127.0.0.1    127.0.0.1    ml.machine_memory 12482945024
+node-slave2 127.0.0.1    127.0.0.1    ml.max_open_jobs  20
+node-slave2 127.0.0.1    127.0.0.1    xpack.installed   true
+node-slave2 127.0.0.1    127.0.0.1    ml.enabled        true
+只显示了默认的列，若想知道其他的列，可以先用help参数查看，
+GET _cat/nodeattrs?help响应如下
+node  | name       | node name            
+id    | id,nodeId  | unique node id       
+pid   | p          | process id           
+host  | h          | host name            
+ip    | i          | ip address           
+port  | po         | bound transport port 
+attr  | attr.name  | attribute description
+value | attr.value | attribute value      
+然后再用h参数指定要显示的列
+GET _cat/nodeattrs?v&h=node,id,pid,host,ip,port,attr,value
+
+node        id   pid   host         ip           port attr              value
+node-slave1 qura 18796 10.116.41.71 10.116.41.71 9302 ml.machine_memory 12482945024
+node-slave1 qura 18796 10.116.41.71 10.116.41.71 9302 ml.max_open_jobs  20
+node-slave1 qura 18796 10.116.41.71 10.116.41.71 9302 xpack.installed   true
+node-slave1 qura 18796 10.116.41.71 10.116.41.71 9302 ml.enabled        true
+node-master WY0g 18657 10.116.41.71 10.116.41.71 9301 ml.machine_memory 12482945024
+node-master WY0g 18657 10.116.41.71 10.116.41.71 9301 ml.max_open_jobs  20
+node-master WY0g 18657 10.116.41.71 10.116.41.71 9301 xpack.installed   true
+node-master WY0g 18657 10.116.41.71 10.116.41.71 9301 ml.enabled        true
+node-slave2 5wBZ 18930 127.0.0.1    127.0.0.1    9303 ml.machine_memory 12482945024
+node-slave2 5wBZ 18930 127.0.0.1    127.0.0.1    9303 ml.max_open_jobs  20
+node-slave2 5wBZ 18930 127.0.0.1    127.0.0.1    9303 xpack.installed   true
+node-slave2 5wBZ 18930 127.0.0.1    127.0.0.1    9303 ml.enabled        true
+
+
+/_cat/nodes：显示集群拓扑，如：
+GET _cat/nodes?v
+ip           heap.percent ram.percent cpu load_1m load_5m load_15m node.role master name
+10.116.41.71           32          98   0    0.27    0.49     0.64 mdi       -      node-slave1
+10.116.41.71           41          98   1    0.27    0.49     0.64 mdi       -      node-master
+127.0.0.1              35          98   2    0.27    0.49     0.64 mdi       *      node-slave2
+响应中的ip、heap.percent、ram.percent、 cpu、 load_1m 、load_5m 、load_15m这几列显示节点所在的位置，并快速了解性能统计数据。node.role、 master、name列提供了辅助信息，这些信息在查看整个集群（尤其是大型集群）时通常非常有用。有多少个符合主条件的节点。nodes API接受full_id参数，值 为true或false,此参数的用途是格式化ID字段（如果使用id或nodeId请求）的全长或缩写形式（默认）。
+
+/_cat/pending_tasks:方便的表格格式提供与/_cluster/pending_tasks API相同的信息,如
+GET /_cat/pending_tasks?v 响应如下
+insertOrder timeInQueue priority source
+       1685       855ms HIGH     update-mapping [foo][t]
+       1686       843ms HIGH     update-mapping [foo][t]
+       1693       753ms HIGH     refresh-mapping [foo][[t]]
+       1688       816ms HIGH     update-mapping [foo][t]
+       1689       802ms HIGH     update-mapping [foo][t]
+       1690       787ms HIGH     update-mapping [foo][t]
+       1691       773ms HIGH     update-mapping [foo][t]
+
+_cat/plugins：提供各个节点运行的插件信息，如
+GEt _cat/plugins?v
+
+name    component               version   description
+U7321H6 analysis-icu            6.5.4 The ICU Analysis plugin integrates Lucene ICU module into elasticsearch, adding ICU relates analysis components.
+U7321H6 analysis-kuromoji       6.5.4 The Japanese (kuromoji) Analysis plugin integrates Lucene kuromoji analysis module into elasticsearch.
+
+_cat/revovery:是正在进行的和先前完成的索引分片恢复的视图，只要索引分片移动到集群中的不同节点，就会发生恢复事件。这可以在快照恢复、复制级别更改、节点失败或节点启动时发生。最后一种类型称为本地存储恢复，是当节点启动时从磁盘加载碎片的正常方式。
+GET _cat/recovery?v&index=bank
+
+/_cat/repositories：显示集群中注册的快照存储库，我们可以快速查看注册了哪些存储库及其类型。。
+GET /_cat/repositories?v响应如下
+id            type
+my_backup       fs
+my_backup_res   fs
+
+/_cat/thread_pool显示每个节点的集群范围的线程池统计信息。默认情况下，将返回所有线程池的活动、队列和拒绝的统计信息，如：
+GET /_cat/thread_pool?v
+node_name   name                active queue rejected
+node-slave1 analyze                  0     0        0
+node-slave1 fetch_shard_started      0     0        0
+node-slave1 fetch_shard_store        0     0        0
+node-slave1 flush                    0     0        0
+node-slave1 force_merge              0     0        0
+node-slave1 generic                  0     0        0
+node-slave1 get                      0     0        0
+node-slave1 index                    0     0        0
+node-slave1 listener                 0     0        0
+node-slave1 management               1     0        0
+
+node_name（节点名）、name（线程池名） 、active queue rejected这三列显示每个线程池的活动、队列和拒绝的统计信息
+线程池其他列信息
+Field Name 
+Alias 别名
+Description
+type
+t
+The current (*) type of thread pool (fixed or scaling)
+active
+a
+The number of active threads in the current thread pool
+size
+s
+The number of threads in the current thread pool
+queue
+q
+The number of tasks in the queue for the current thread pool
+queue_size
+qs
+The maximum number of tasks permitted in the queue for the current thread pool
+rejected
+r
+The number of tasks rejected by the thread pool executor
+largest
+l
+The highest number of active threads in the current thread pool
+completed
+c
+The number of tasks completed by the thread pool executor
+min
+mi
+The configured minimum number of active threads allowed in the current thread pool
+max
+ma
+The configured maximum number of active threads allowed in the current thread pool
+keep_alive
+k
+The configured keep alive time for threads
+
+
+
+
+node_id
+id
+The unique node ID
+ephemeral_id
+eid
+The ephemeral node ID
+pid
+p
+The process ID of the running node
+host
+h
+The hostname for the current node
+ip
+i
+The IP address for the current node
+port
+po
+The bound transport port for the current node
+
+
+_cat/shards：命令是节点包括哪些分片、分片是主分片还是副本分片、文档数量、占用磁盘空间信息的详细视图如：
+GET _cat/shards?v&index=bank&s=node
+index shard prirep state   docs   store ip           node
+bank  3     r      STARTED  200  94.8kb 10.116.41.71 node-master
+bank  4     p      STARTED  201  95.2kb 10.116.41.71 node-master
+bank  2     r      STARTED  211  99.2kb 10.116.41.71 node-master
+bank  3     p      STARTED  200  94.8kb 10.116.41.71 node-slave1
+bank  1     r      STARTED  191    91kb 10.116.41.71 node-slave1
+bank  0     p      STARTED  197 101.8kb 10.116.41.71 node-slave1
+bank  1     p      STARTED  191    91kb 127.0.0.1    node-slave2
+bank  4     r      STARTED  201  95.2kb 127.0.0.1    node-slave2
+bank  2     p      STARTED  211  99.2kb 127.0.0.1    node-slave2
+bank  0     r      STARTED  197 102.1kb 127.0.0.1    node-slave2
+分片处于unassigned 状态的原因
+INDEX_CREATED 
+Unassigned as a result of an API creation of an index. 
+CLUSTER_RECOVERED 
+Unassigned as a result of a full cluster recovery. 
+INDEX_REOPENED 
+Unassigned as a result of opening a closed index. 
+DANGLING_INDEX_IMPORTED 
+Unassigned as a result of importing a dangling index. 
+NEW_INDEX_RESTORED 
+Unassigned as a result of restoring into a new index. 
+EXISTING_INDEX_RESTORED 
+Unassigned as a result of restoring into a closed index. 
+REPLICA_ADDED 
+Unassigned as a result of explicit addition of a replica. 
+ALLOCATION_FAILED 
+Unassigned as a result of a failed allocation of the shard. 
+NODE_LEFT 
+Unassigned as a result of the node hosting it leaving the cluster. 
+REROUTE_CANCELLED 
+Unassigned as a result of explicit cancel reroute command. 
+REINITIALIZED 
+When a shard moves from started back to initializing, for example, with shadow replicas. 
+REALLOCATED_REPLICA 
+A better replica location is identified and causes the existing replica allocation to be cancelled. 
+
+
+
+_cat/segments：提供关于索引分片中的段的低级信息。与_segments类似。如
+GET /_cat/segments?v&index=bank 或者GET /_cat/segments/bank?v
+index shard prirep ip           segment generation docs.count docs.deleted   size size.memory committed searchable version compound
+bank  0     p      10.116.41.71 _1               1         59            0   34kb        5773 true      true       7.3.1   true
+bank  0     p      10.116.41.71 _2               2        138            0 67.4kb        7046 true      true       7.3.1   true
+bank  0     r      127.0.0.1    _1               1        176            0 84.5kb        7699 true      true       7.3.1   true
+bank  0     r      127.0.0.1    _2               2         21            0 17.1kb        5284 true      true       7.3.1   true
+bank  1     r      10.116.41.71 _1               1        191            0 90.7kb        7951 true      true       7.3.1   true
+bank  1     p      127.0.0.1    _1               1        191            0 90.7kb        7951 true      true       7.3.1   true
+bank  2     r      10.116.41.71 _1               1        211            0 98.8kb        8316 true      true       7.3.1   true
+bank  2     p      127.0.0.1    _1               1        211            0 98.8kb        8316 true      true       7.3.1   true
+bank  3     p      10.116.41.71 _1               1        200            0 94.5kb        8140 true      true       7.3.1   true
+bank  3     r      10.116.41.71 _1               1        200            0 94.5kb        8140 true      true       7.3.1   true
+bank  4     p      10.116.41.71 _1               1        201            0 94.9kb        8108 true      true       7.3.1   true
+bank  4     r      127.0.0.1    _1               1        201            0 94.9kb        8108 true      true       7.3.1   true
+其中segment字段：表示段名称，该名称在内部用于在该段所属的分片的目录中生成文件名，
+generation字段：生成编号随着写入的每个段而递增。段的名称从这个生成编号派生
+docs.count字段：存储在此段内的未删除文档的数量。注意，这些是Lucene文档，因此计数将包括隐藏文档（例如，来自嵌套类型）。
+committed字段：该段是否已在磁盘上同步。提交的段在重新启动时仍然存在。不需要担心出现错误，来自未提交段的数据也存储在事务日志中，以便Elasticsearch能够在下一个开始重放更改。
+searchable字段：如果该段是可搜索的，则为True。值false很可能意味着该段已写入磁盘但从那时起没有进行刷新以使其可搜索。
+compound字段：段是否存储在压缩文件中。如果为真，这意味着Lucene将片段中的所有文件合并为一个文件，以便节约文件描述符。
+
+
+/_cat/snapshots：快照命令显示属于特定存储库的所有快照。要查找要查询的可用存储库的列表，可以使用命令/_cat/repositories查询所有存储库。
+get _cat/snapshots/my_backup?v
+id          status start_epoch start_time end_epoch  end_time duration indices successful_shards failed_shards total_shards
+snapshot_2 SUCCESS 1541662441  15:34:01   1541662442 15:34:02    906ms       1                 5             0            5
+snapshot_3 SUCCESS 1541662695  15:38:15   1541662716 15:38:36    20.6s       1                 5             0            5
+
+/_cat/templates:显示存在的模版信息
+GET /_cat/templates?v 响应如下
+name      index_patterns order version
+template0 [te*]          0
+template1 [tea*]         1
+template2 [teak*]        2     7
+存在三个模版，其中template2有版本号，当然也支持查看特定的模版
+/_cat/templates/template* or /_cat/templates/template0.
