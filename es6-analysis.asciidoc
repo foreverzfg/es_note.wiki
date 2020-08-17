@@ -1,0 +1,124 @@
+Analysis :analysis 是将文本（如任何电子邮件的正文）转换为词条（token）或词项(term)的过程，这些词条（token）或词项(term)被添加到用于搜索的倒排索引中。 分析由analyzer执行，该analyzer可以是内置，也可以是每个索引定义的自定义。例如，索引时使用english analyzer分析下面的文本"The QUICK brown foxes jumped over the lazy dog!"，将会分析成不同的词条，可用_analysis API进行检查
+get _analyze
+{
+   "analyzer": "english",
+  "text":"The QUICK brown foxes jumped over the lazy dog!"
+}
+english analyzer将会将字母全部小写、去掉停用词（the）并将单词还原为词根形式，最后得到的词条为：[ quick, brown, fox, jump, over, lazi, dog ]。可以在索引时指定分析器，如：
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "title": {
+          "type":     "text",
+          "analyzer": "english"
+        }
+      }
+    }
+  }
+}
+在索引时，如果未指定分析器，它将在索引设置中查找名为default的分析器。 如果没有找到，它默认使用standard分析器。在匹配查询等全文查询中，在搜索时相同的分析过程也会应用于查询字符串，以将查询字符串中的文本转换为与存储在倒排索引中的文本相同的形式。即使查询字符串中使用的确切单词没有出现在原始文本中(quick vs QUICK, fox vs foxes)，因为我们对文本和查询字符串应用了相同的分析器，查询字符串中的词项 与反向索引中的文本中的词项完全匹配，这意味着此查询将匹配到文档。
+Usually the same analyzer should be used both at index time and at search time, and full text queries like the match query will use the mapping to look up the analyzer to use for each field。 The analyzer to use to search a particular field is determined by looking for:
+ An analyzer specified in the query itself. 
+The search_analyzer mapping parameter. 
+The analyzer mapping parameter. 
+An analyzer in the index settings called default_search. 
+An analyzer in the index settings called default. 
+The standard analyzer. 
+
+analyzer  - 无论是内置的还是自定义的 - 只是一个包含三个低级构建块的包：字符过滤器（character filters），词条生成器（tokenizers）和词条过滤器（token filters）。
+内置analyzer将这些构建块预先打包成适合不同语言和文本类型的analyzer。 Elasticsearch还公开了各个构建块，以便它们可以组合以定义新的自定义分析器。
+Character filters ：字符过滤器将原始文本作为字符流接收，并可以通过添加，删除或更改字符来转换流。 例如，可以使用字符过滤器将印度语 - 阿拉伯数字(٠‎١٢٣٤٥٦٧٨‎٩‎)转换为阿拉伯语 - 拉丁语（0123456789），或者从流中去除<b>等HTML元素。analyzer可以具有零个或多个字符过滤器，这些过滤器按顺序应用。
+Tokenizer ：tokenizer （词条生成器）接收字符流，将其分解为单个token（通常是单个单词），并输出token流。 例如，只要看到任何空格，whitespace tokenize就会将文本分成token。 它将转换文本“Quick brown fox!” 为词项[Quick, brown, fox!]。tokenizer还负责记录每个词项的顺序或位置以及该词项所代表的原始单词的开始和结束字符偏移。分析器有且仅有一个词条生成器（An analyzer must have exactly one tokenizer.）。
+Token filters ：token filter（词条过滤器）接收词条流（token stream ），并可以添加，删除或更改词条（token）。 例如，lowercase token filter 将所有词条转换为小写，stop token filter 从词条流中删除常用单词（停用单词），同义标记过滤器将同义词引入词条流。不允许token filter更改每个词条的位置或字符偏移量。分析器可以具有零个或多个token filter，这些token filter按顺序应用。
+
+
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "std_folded": {  自定义一个analyzer 名为“std_folded”
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "asciifolding"
+          ]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "my_text": {
+          "type": "text",
+          "analyzer": "std_folded"  字段“my_text”使用自定义的分析器
+        }
+      }
+    }
+  }
+}
+
+GET my_index/_analyze 
+{
+  "analyzer": "std_folded", 
+  "text":     "Is this déjà vu?"
+}
+
+GET my_index/_analyze 
+{
+  "field": "my_text", 
+  "text":  "Is this déjà vu?"
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+Normalizers :Normalizer与分析器类似，只是它们只能发出一个token。 因此，它们没有tokenizer，只接受char filters and token filters的子集。 只允许使用基于每个字符的过滤器。 例如，允许使用小写过滤器，但不允许使用词干过滤器(Normalizers are similar to analyzers except that they may only emit a single token. As a consequence, they do not have a tokenizer and only accept a subset of the available char filters and token filters. Only the filters that work on a per-character basis are allowed. For instance a lowercasing filter would be allowed, but not a stemming filter, which needs to look at the keyword as a whole)。 可以在Normalizer中使用的过滤器列表如下：arabic_normalization，asciifolding，bengali_normalization，cjk_width，decimal_digit，elision，german_normalization，hindi_normalization，indic_normalization，lowercase，persian_normalization，scandinavian_folding，serbian_normalization，sorani_normalization，uppercase。
+到目前为止，Elasticsearch没有附带内置Normalizer，因此获得一个Normalizer的唯一方法是构建一个自定义Normalizer。 自定义Normalizer采用char字符过滤器列表和token过滤器列表。
+PUT index
+{
+  "settings": {
+    "analysis": {
+      "char_filter": {
+        "quote": {
+          "type": "mapping",
+          "mappings": [
+            "« => \"",
+            "» => \""
+          ]
+        }
+      },
+      "normalizer": {
+        "my_normalizer": {
+          "type": "custom",
+          "char_filter": ["quote"],
+          "filter": ["lowercase", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "foo": {
+          "type": "keyword",
+          "normalizer": "my_normalizer"
+        }
+      }
+    }
+  }
+}
+
