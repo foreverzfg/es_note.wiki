@@ -1,0 +1,45 @@
+copy_to :copy_to参数允许您创建自定义_all字段。 换句话说，可以将多个字段的值复制到组字段中，然后可以将其作为单个字段进行查询。 例如，first_name和last_name字段可以复制到full_name字段，如下所示
+PUT my_index_copyto
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "first_name": {
+          "type": "text",
+          "copy_to": "full_name"   将值复制到full_name字段
+        },
+        "last_name": {
+          "type": "text",
+          "copy_to": "full_name"       将值复制到full_name字段
+        },
+        "full_name": {
+          "type": "text"
+        }
+      }
+    }
+  }
+}
+
+PUT my_index_copyto/_doc/1
+{
+  "first_name": "John",
+  "last_name": "Smith"
+}
+
+GET my_index_copyto/_search
+{
+  "query": {
+    "match": {
+      "full_name": { 字段“first_name”与“last_name”仍然可以单独被查询，与可以一起查询
+        "query": "John Smith",
+        "operator": "and"
+      }
+    }
+  }
+}
+
+注意：
+1、只是字段的值被复制，不是词项（不是由分析过程产生的词项被复制）
+2、原始_source字段不会被修改以显示复制的值。
+3、一个字段的值可以被复制到多个字段 ，"copy_to": [ "field_1", "field_2" ]
+4、您不能通过中间字段递归复制，例如field_1上的copy_to到field_2，而将field_2上的copy_to复制到field_3
