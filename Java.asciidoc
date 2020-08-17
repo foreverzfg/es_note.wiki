@@ -1,0 +1,83 @@
+
+Struts2遍历
+request.setAttribute("files", files);
+<s:iterator var="fileinfo" value="#request.files">
+			<tr>
+				<td>${fileName}</td> 
+				<td>${fileinfo.lastModifyTime}</td>
+				<td>${fileSize}</td>
+				<td>下载</td>
+			</tr>
+		
+</s:iterator>
+要不要var="fileinfo"都可以
+
+
+一、Byte[4]数组转换为int    
+public static int byteToInt(byte[] b) {
+
+        int s = 0;
+
+        int s0 = b[0] & 0xff;// 最低位
+
+        int s1 = b[1] & 0xff;
+
+        int s2 = b[2] & 0xff;
+
+        int s3 = b[3] & 0xff;
+
+        s3 <<= 24;
+
+        s2 <<= 16;
+
+        s1 <<= 8;
+
+        s = s0 | s1 | s2 | s3;
+
+        return s;
+
+    }
+
+二、
+Java中的Properties文件的值如果配置成以“,”分隔，那么其解析的值不是一个String，而是一个ArrayList，而且返回的是ArrayList中的第一个元素
+
+三、非Web项目获取项目中的配置文件信息
+
+  Properties p = new Properties(); 
+	        p.load(SMGPGlobalVar.class.getResourceAsStream("/smgpconfig.properties"));   
+			IcpId_cfg = p.getProperty("IcpId", "");           
+
+其中SMGPGlobalVar为当前类名，"/smgpconfig.properties"一定要加"/"
+
+
+
+
+
+三、
+getRemotePort():首先，你可能会问对于谁而言是远程的？在这种情况下，由于是服务器在问，所以客户是远程的。既然客户对服务器是远程的，所以getRemotePort()得到的是发出请求的客户的端口号。
+getLocalPort ()：获取的是应用服务器的端口，即该应用的实际端口，无论请求经过了多少代理，转发，getLocalPort只取最后的端口，也就是应用的端口
+getServerPort()：获取的是URL请求的端口，比如你的请求时127.0.0.1:8080，应用服务器的端口是80，那么getServerPort得到的端口是8080。而getLocalPort得到的是80。
+
+
+四、判断是否是Ajax请求
+
+if(req.getHeader("x-requested-with")!=null && req.getHeader("x-requested-with").equalsIgnoreCase("XMLHttpRequest"))
+
+
+
+五、控制台不输出日志，
+1、在web.xml里面配置
+ <!-- 配置log4j日志 -->
+  <context-param>
+    <param-name>log4jConfigLocation</param-name>
+    <param-value>/WEB-INF/config/log4j.properties</param-value>
+  </context-param>
+  <!--log4j日志监听  -->
+  <listener>
+    <listener-class>org.springframework.web.util.Log4jConfigListener</listener-class>
+  </listener>
+2、在启动的JVM参数中添加
+ -Dlog4j.debug
+
+3、在启动的JVM中指定日志配置文件地址
+-Dlog4j.configuration="E:\eclipse_workspace_git_icmgwia\.metadata\.plugins\org.eclipse.wst.server.core\tmp1\wtpwebapps\aaaa\WEB-INF\classes\log4j.properties"
