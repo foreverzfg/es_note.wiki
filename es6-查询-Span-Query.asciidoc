@@ -1,0 +1,201 @@
+跨度（Span）查询是低级位置查询，它提供对指定词项的顺序和接近度的专家控制。 这些通常用于对法律文件或专利实施非常具体的查询。Span查询不能与非Span查询混合使用（在多span查询时），Span查询分为：
+span_term ： The equivalent of the term query but for use with other span queries.  等同于术语查询，但用于其他跨度查询。
+span_multi ：Wraps a term, range, prefix, wildcard, regexp, or fuzzy query. 包含术语，范围，前缀，通配符，正则表达式或模糊查询。 
+span_first ： Accepts another span query whose matches must appear within the first N positions of the field. 接受另一个跨度查询，其匹配必须出现在字段的前N个位置内。span_near ： Accepts multiple span queries whose matches must be within the specified distance of each other, and possibly in the same order. 接受多个跨度查询，其匹配必须在彼此的指定距离内，并且可能以相同的顺序
+span_or  ： Combines multiple span queries — returns documents which match any of the specified queries. 组合多个跨度查询 - 返回与任何指定查询匹配的文档。
+span_not  ： Wraps another span query, and excludes any documents which match that query.  包装另一个span查询，并排除与该查询匹配的任何文档
+span_containing  ： Accepts a list of span queries, but only returns those spans which also match a second span query.  接受跨度查询列表，但仅返回与第二个跨度查询匹配的跨度。
+span_within  ： The result from a single span query is returned as long is its span falls within the spans returned by a list of other span queries. 只要其跨度落在由其他跨度查询列表返回的跨度内，就会返回单跨度查询的结果。
+field_masking_span  ： Allows queries like span-near or span-or across different fields. 
+
+Span Term Query ：
+GET /_search
+{
+    "query": {
+        "span_term" : { "user" : "kimchy" }
+    }
+}
+GET /_search
+{
+    "query": {
+       "span_term" : { "user" : { "value" : "kimchy", "boost" : 2.0 } }
+    }
+}
+GET /_search
+{
+    "query": {
+        "span_term" : { "user" : { "term" : "kimchy", "boost" : 2.0 } }
+    }
+}
+
+Span Multi Term Query ：The span_multi query allows you to wrap a multi term query (one of wildcard, fuzzy, prefix, range or regexp query) as a span query, so it can be nested. Example
+GET /_search
+{
+    "query": {
+        "span_multi":{
+            "match":{
+                "prefix" : { "user" :  { "value" : "ki" } }
+            }
+        }
+    }
+}
+GET /_search
+{
+    "query": {
+        "span_multi":{
+            "match":{
+                "prefix" : { "user" :  { "value" : "ki", "boost" : 1.08 } }
+            }
+        }
+    }
+}
+
+span_multi queries will hit too many clauses failure if the number of terms that match the query exceeds the boolean query limit (defaults to 1024).To avoid an unbounded expansion you can set the rewrite method of the multi term query to top_terms_* rewrite. Or, if you use span_multi on prefix query only, you can activate the index_prefixes field option of the text field instead. This will rewrite any prefix query on the field to a single term query that matches the indexed prefix.
+
+Span First Query ：Matches spans near the beginning of a field. The span first query maps to Lucene SpanFirstQuery.
+GET /_search
+{
+    "query": {
+        "span_first" : {
+            "match" : {
+                "span_term" : { "user" : "kimchy" }
+            },
+            "end" : 3
+        }
+    }
+}
+The match clause can be any other span type query. The end controls the maximum end position permitted in a match.
+
+Span Near Query ：Matches spans which are near one another. One can specify slop, the maximum number of intervening unmatched positions, as well as whether matches are required to be in-order. The span near query maps to Lucene SpanNearQuery
+GET /_search
+{
+    "query": {
+        "span_near" : {
+            "clauses" : [
+                { "span_term" : { "field" : "value1" } },
+                { "span_term" : { "field" : "value2" } },
+                { "span_term" : { "field" : "value3" } }
+            ],
+            "slop" : 12,
+            "in_order" : false
+        }
+    }
+}
+The clauses element is a list of one or more other span type queries and the slop controls the maximum number of intervening unmatched positions permitted.
+
+Span Or Query ：Matches the union of its span clauses. The span or query maps to Lucene SpanOrQuery. Here is an example
+GET /_search
+{
+    "query": {
+        "span_or" : {
+            "clauses" : [
+                { "span_term" : { "field" : "value1" } },
+                { "span_term" : { "field" : "value2" } },
+                { "span_term" : { "field" : "value3" } }
+            ]
+        }
+    }
+}
+The clauses element is a list of one or more other span type queries.
+
+Span Not Query ：Removes matches which overlap with another span query or which are within x tokens before (controlled by the parameter pre) or y tokens after (controled by the parameter post) another SpanQuery. The span not query maps to Lucene SpanNotQuer
+GET /_search
+{
+    "query": {
+        "span_not" : {
+            "include" : {
+                "span_term" : { "field1" : "hoya" }
+            },
+            "exclude" : {
+                "span_near" : {
+                    "clauses" : [
+                        { "span_term" : { "field1" : "la" } },
+                        { "span_term" : { "field1" : "hoya" } }
+                    ],
+                    "slop" : 0,
+                    "in_order" : true
+                }
+            }
+        }
+    }
+}
+include和exclude子句可以是任何span类型查询。 include子句是其筛选匹配的span查询，exclude子句是其匹配不得与返回的匹配重叠的span查询。In the above example all documents with the term hoya are filtered except the ones that have la preceding them.，span_not下还支持以下参数:
+ pre: If set the amount of tokens before the include span can’t have overlap with the exclude span. Defaults to 0. 
+
+post: If set the amount of tokens after the include span can’t have overlap with the exclude span. Defaults to 0.
+dist : If set the amount of tokens from within the include span can’t have overlap with the exclude span. Equivalent of setting both pre and post.
+
+Span Containing Query : Returns matches which enclose another span query. The span containing query maps to Lucene SpanContainingQuery
+GET /_search
+{
+    "query": {
+        "span_within" : {
+            "little" : {
+                "span_term" : { "field1" : "foo" }
+            },
+            "big" : {
+                "span_near" : {
+                    "clauses" : [
+                        { "span_term" : { "field1" : "bar" } },
+                        { "span_term" : { "field1" : "baz" } }
+                    ],
+                    "slop" : 5,
+                    "in_order" : true
+                }
+            }
+        }
+    }
+}
+The big and little clauses can be any span type query. Matching spans from little that are enclosed within big are returned.
+
+Span Field Masking Query :Wrapper to allow span queries to participate in composite single-field span queries by lying about their search field. The span field masking query maps to Lucene’s SpanFieldMaskingQuery. This can be used to support queries like span-near or span-or across different fields, which is not ordinarily permitted. Span field masking query is invaluable(非常有用的，有价值的) in conjunction with multi-fields when same content is indexed with multiple analyzers. For instance we could index a field with the standard analyzer which breaks text up into words, and again with the english analyzer which stems words into their root form.
+GET /_search
+{
+  "query": {
+    "span_near": {
+      "clauses": [
+        {
+          "span_term": {
+            "text": "quick brown"
+          }
+        },
+        {
+          "field_masking_span": {
+            "query": {
+              "span_term": {
+                "text.stems": "fox"
+              }
+            },
+            "field": "text"
+          }
+        }
+      ],
+      "slop": 5,
+      "in_order": false
+    }
+  }
+}
+Note: as span field masking query returns the masked field, scoring will be done using the norms of the field name supplied. This may lead to unexpected scoring behaviour.
+
+Span Within Query ：Returns matches which are enclosed inside another span query
+GET /_search
+{
+    "query": {
+        "span_within" : {
+            "little" : {
+                "span_term" : { "field1" : "foo" }
+            },
+            "big" : {
+                "span_near" : {
+                    "clauses" : [
+                        { "span_term" : { "field1" : "bar" } },
+                        { "span_term" : { "field1" : "baz" } }
+                    ],
+                    "slop" : 5,
+                    "in_order" : true
+                }
+            }
+        }
+    }
+}
+The big and little clauses can be any span type query. Matching spans from little that are enclosed within big are returned.
