@@ -1,0 +1,108 @@
+intellij idea 的全局搜索快捷键方法
+1、Ctrl+N按名字搜索类
+相当于eclipse的ctrl+shift+R，输入类名可以定位到这个类文件，就像idea在其它的搜索部分的表现一样，搜索类名也能对你所要搜索的内容多个部分进行匹配，而且如果能匹配的自己写的类，优先匹配自己写的类，甚至不是自己写的类也能搜索。
+2、Ctrl+Shift+N按文件名搜索文件
+同搜索类类似，只不过可以匹配所有类型的文件了。
+3、Ctrl+H
+查看类的继承关系，例如HashMap的父类是AbstractMap，子类则有一大堆。
+4、Ctrl+Alt+B查看子类方法实现
+Ctrl+B可以查看父类或父方法定义，但是不如ctrl+鼠标左键方便。但是在这里，Ctrl+B或ctrl+鼠标左键只能看见Map接口的抽象方法put的定义，不是我们想要的，这时候Ctrl+Alt+B就可以查看HashMap的put方法。
+5、Alt+F7查找类或方法在哪被使用
+相当于eclipse的ctrl+shif+H,但是速度快得多。
+6、Ctrl+F/Ctrl+Shift+F按照文本的内容查找
+相当于eclipse的ctrl+H，速度优势更加明显。其中Ctrl+F是在本页查找，Ctrl+Shift+F是全局查找。
+7、Shift+Shift搜索任何东西
+shift+shift非常强大，可搜索类、资源、配置项、方法等，还能搜索路径。其中搜索路径非常实用，例如你写了一个功能叫hello，在java，js，css，jsp中都有hello的文件夹，那我们可以搜索"hello/"找到路径中包含hello的文件夹。
+8、查看接口的实现类
+IDEA 风格 ctrl + alt +B     或者     Ctrl+Alt+鼠标左键
+
+
+
+
+http://m.blog.csdn.net/article/details?id=53513884
+
+select *
+  from (select row_.*, rownum rownum_
+          from (select si.id                 as id34_0_,
+                       si.type               as type34_0_,
+                       si.ip_address         as ip3_34_0_,
+                       si.port               as port34_0_,
+                       si.port20             as port44_34_0_,
+                       si.name               as name34_0_,
+                       si.name_desc          as name45_34_0_,
+                       si.password           as password34_0_,
+                       si.runoff             as runoff34_0_,
+                       si.is_superior        as is8_34_0_,
+                       si.change_pwd_time    as change9_34_0_,
+                       si.service_type       as service10_34_0_,
+                       si.code               as code34_0_,
+                       si.node_id            as node12_34_0_,
+                       si.relation_id        as relation13_34_0_,
+                       si.item_recv_flux     as item14_34_0_,
+                       si.reserve            as reserve34_0_,
+                       si.item_desc          as item19_34_0_,
+                       si.cip_address        as cip36_34_0_,
+                       si.item_prio          as item47_34_0_,
+                       si.item_max_sretry    as item48_34_0_,
+                       si.mt_free            as mt49_34_0_,
+                       si.ecsi_type          as ecsi50_34_0_,
+                       si.fstarttime1        as fstarttime51_34_0_,
+                       si.fendtime1          as fendtime52_34_0_,
+                       si.fstarttime2        as fstarttime53_34_0_,
+                       si.fendtime2          as fendtime54_34_0_,
+                       si.vspid              as vspid34_0_,
+                       si.ip_mask            as ip56_34_0_,
+                       si.connect_num        as connect37_34_0_,
+                       si.bak_id             as bak57_34_0_,
+                       si.amversion          as amversion34_0_,
+                       si.create_time        as create38_34_0_,
+                       si.busy_influx        as busy58_34_0_,
+                       si.serv_id            as serv59_34_0_,
+                       si.connect_20_num     as connect63_34_0_,
+                       si.provincecode       as provinc64_34_0_,
+                       si.monit              as monit34_0_,
+                       si.imp_source         as imp101_34_0_,
+                       si.is_used            as is102_34_0_,
+                       si.is_emergency       as is103_34_0_,
+                       si.backup_node_id     as backup104_34_0_,
+                       si.priority           as priority34_0_,
+                       si.min_connect_num    as min105_34_0_,
+                       si.min_connect_20_num as min106_34_0_,
+                       ri.id                 as id41_1_,
+                       ri.item_id            as item2_41_1_,
+                       ri.rt_number          as rt3_41_1_,
+                       ri.min_len            as min4_41_1_,
+                       ri.max_len            as max5_41_1_,
+                       ri.vspid              as vspid41_1_,
+                       ri.vspid_flag         as vspid7_41_1_,
+                       ri.oth_spid           as oth8_41_1_,
+                       ri.proto_ver          as proto9_41_1_,
+                       ri.sp_route           as sp10_41_1_,
+                       ri.cip                as cip41_1_,
+                       ri.item_flux          as item12_41_1_,
+                       ri.sp_name            as sp13_41_1_,
+                       ri.enable_push        as enable14_41_1_,
+                       ri.create_time        as create15_41_1_,
+                       ri.connect_num        as connect16_41_1_,
+                       ri.is_trust           as is17_41_1_,
+                       ri.is_used            as is18_41_1_,
+                       ri.is_emergency       as is19_41_1_,
+                       iai.id                as id40_2_,
+                       iai.item_id           as item2_40_2_,
+                       iai.au_number         as au3_40_2_,
+                       ian.id                as id31_3_,
+                       ian.item_id           as item2_31_3_,
+                       ian.icp_number        as icp3_31_3_,
+                       ian.number_desc       as number4_31_3_,
+                       ian.aim_item_id       as aim5_31_3_
+                  from smg_item si
+                  left join route_info ri
+                    on si.id = ri.item_id
+                  left join icp_auth_info iai
+                    on ri.rt_number = iai.au_number
+                  left join icp_access_no ian
+                    on ri.rt_number = ian.icp_number
+                 where si.type = 1
+                 order by si.id) row_
+         where rownum <= 7000)
+ where rownum_ >= 6001
