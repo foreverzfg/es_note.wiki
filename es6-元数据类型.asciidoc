@@ -1,0 +1,277 @@
+Identity meta-fields
+_index ：The index to which the document belongs
+_uid ：A composite field consisting of the _type and the _id          Now that types have been removed, documents are uniquely identified by their _id and the _uid field has only been kept as a view over the _id field for backward compatibility. 
+_type ：The document’s mapping type          被废弃
+_id ： The document’s ID. 
+Document source meta-fields
+_source ：The original JSON representing the body of the document
+_size ：The size of the _source field in bytes, provided by the mapper-size plugin
+Indexing meta-fields 
+_all ：A catch-all field that indexes the values of all other fields. Disabled by default 。_all may no longer be enabled for indices created in 6.0+, use a custom field and the mapping copy_to parameter 对于在6.0+中创建的索引，不再启用_all，使用自定义字段和映射copy_to参数。The _all field is a special catch-all field which concatenates the values of all of the other fields into one big string, using space as a delimiter, which is then analyzed and indexed, but not stored. This means that it can be searched, but not retrieved._all字段是一个特殊的catch-all字段，它将所有其他字段的值连接成一个大字符串，使用空格作为分隔符，然后对其进行分析和索引，但不进行存储。 这意味着可以搜索它，但不能检索它。
+_field_names ：All fields in the document which contain non-null values
+_ignored ：All fields in the document that have been ignored at index time because of ignore_malformed
+Routing meta-field
+_routing ：A custom routing value which routes a document to a particular shard
+_meta ：Application specific metadata
+
+
+
+_field_names field ：_field_names字段用于索引文档中包含除null之外的任何值的每个字段的名称。  exists query 使用此字段来查找具有或不具有特定字段的任何非空值的文档。现在，_field_names字段仅索引已禁用doc_values和norms的字段的名称。 对于启用了doc_values或norm的字段，exists query仍然可用，但不会使用_field_names字段。禁用“_field_names”通常是不必要的，因为它不再承载它曾经承载的索引开销。如果有许多字段禁用了doc_values 和 norms ，并且不需要使用这些字段执行exists查询，则可能需要禁用“_field_name”，将以下内容添加到映射中
+PUT tweets
+{
+  "mappings": {
+    "_doc": {
+      "_field_names": {
+        "enabled": false
+      }
+    }
+  }
+}
+
+_ignored field ：6.4版本中添加，_ignored字段索引并存储已被忽略的文档（格式不正确并且ignore_malformed已打开）中每个字段的名称。_ignored可以使用term, terms and exists queries进行搜索，并作为搜索命中的一部分返回。例如，以下查询匹配具有一个或多个被忽略的字段的所有文档：
+
+GET _search
+{
+  "query": {
+    "exists": {
+      "field": "_ignored"
+    }
+  }
+}
+或者以下查询查找索引时忽略了@timestamp字段的所有文档
+GET _search
+{
+  "query": {
+    "term": {
+      "_ignored": "@timestamp"
+    }
+  }
+}
+
+
+_id field ：每个文档都有一个唯一标识它的_id，它被索引以便可以使用GET API或ids查询查找文档。这与6.0之前的索引不同，因为它们支持多种类型，因此_type和_id合并为一个名为_uid的复合主键。The value of the _id field is accessible in certain queries (term, terms, match, query_string, simple_query_string).。
+PUT my_index/_doc/1
+{
+  "text": "Document with ID 1"
+}
+
+PUT my_index/_doc/2&refresh=true
+{
+  "text": "Document with ID 2"
+}
+
+GET my_index/_search
+{
+  "query": {
+    "terms": {
+      "_id": [ "1", "2" ] 
+    }
+  }
+}
+_id字段的值也可以在聚合中进行访问或用于排序，但不鼓励这样做，因为它需要在内存中加载大量数据。 如果需要在_id字段上进行排序或聚合，建议在启用了doc_values的另一个字段中复制_id字段的内容。
+
+_index field ：在跨多个索引查询时，有时需要添加仅与仅特定索引的文档相关联的查询子句。The _index field allows matching on the index a document was indexed into. Its value is accessible in term, or terms queries, aggregations, scripts, and when sorting。注意_index以虚拟字段暴露 - 它不作为真实字段添加到Lucene索引中。 这意味着您可以在term or terms query中使用_index字段（或任何重写为term查询的查询，例如match，query_string或simple_query_string查询），但它不支持前缀，通配符，正则表达式或 模糊查询。
+PUT index_1/_doc/1
+{
+  "text": "Document in index 1"
+}
+
+PUT index_2/_doc/2?refresh=true
+{
+  "text": "Document in index 2"
+}
+
+GET index_1,index_2/_search
+{
+  "query": {
+    "terms": {
+      "_index": ["index_1", "index_2"] 在_index字段上查询
+    }
+  },
+  "aggs": {
+    "indices": {
+      "terms": {
+        "field": "_index",          在_index字段上聚合
+        "size": 10
+      }
+    }
+  },
+  "sort": [
+    {
+      "_index": {              在_index字段上排序
+        "order": "asc"
+      }
+    }
+  ],
+  "script_fields": {
+    "index_name": {
+      "script": {
+        "lang": "painless",
+        "source": "doc['_index']"    在脚本中访问_index 字段
+      }
+    }
+  }
+}
+
+
+_meta field ：A mapping type can have custom meta data associated with it. These are not used at all by Elasticsearch, but can be used to store application-specific metadata, such as the class that a document belongs to映射类型可以具有与之关联的自定义元数据。 Elasticsearch根本不使用它们，但可以用于存储特定于应用程序的元数据，例如文档所属的类
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "_meta": {      This _meta info can be retrieved with the GET mapping API.    GET /my_index/_mapping
+        "class": "MyApp::User",
+        "version": {
+          "min": "1.0",
+          "max": "1.3"
+        }
+      }
+    }
+  }
+}
+
+
+The _meta field can be updated on an existing type using the PUT mapping API
+PUT my_index/_mapping/_doc
+{
+  "_meta": {
+    "class": "MyApp2::User3",
+    "version": {
+      "min": "1.3",
+      "max": "1.5"
+    }
+  }
+}
+
+_routing field ：A document is routed to a particular shard in an index using the following formula: shard_num = hash(_routing) % num_primary_shards。参数_routing默认的值为文档的_id值，
+PUT my_index/_doc/1?routing=user1&refresh=true   使用user1 作为路由参数取代文档id
+{
+  "title": "This is a document"
+}
+
+GET my_index/_doc/1?routing=user1  因此在查询、删除、更新特定文档（根据Id）时，若不指定相同的路由参数，可能找不到对应的文档。_routing字段可以在查询中访问
+GET my_index/_search
+{
+  "query": {
+    "terms": {
+      "_routing": [ "user1" ] 
+    }
+  }
+}
+自定义路由可以减少搜索的影响。 可以将请求发送到与特定路由值（或多个值）匹配的分片，而不必将搜索请求扇出到索引中的所有分片。
+GET my_index/_search?routing=user1,user2        对索引的查询只会在与路由user1、user2对应的分片上进行
+{
+  "query": {
+    "match": {
+      "title": "document"
+    }
+  }
+}
+使用自定义路由时，在索引，获取，删除或更新文档时提供路由值非常重要。忘记路由值可能导致文档被索引到多个分片上。 作为安全措施，可以将_routing字段配置为生成所有CRUD操作所需的自定义路由值。
+PUT my_index2
+{
+  "mappings": {
+    "_doc": {
+      "_routing": {
+        "required": true    强制CRUD操作必须提供routing参数
+      }
+    }
+  }
+}
+
+PUT my_index2/_doc/1   没有提供routing参数，执行时将抛出异常
+{
+  "text": "No routing value provided"
+}
+在索引指定自定义_routing的文档时，不能保证索引中所有分片的_id唯一性。 事实上，如果使用不同的_routing值索引，具有相同_id的文档可能最终会出现在不同的分片上。这种情况下应该由用户保证id唯一
+
+Routing to an index partition ：An index can be configured such that custom routing values will go to a subset of the shards rather than a single shard. This helps mitigate the risk of ending up with an imbalanced cluster while still reducing the impact of searches可以配置索引，使得自定义路由值将转到分片的子集而不是单个分片。 这有助于降低结束不平衡群集的风险，同时仍然可以减少搜索的影响。这是通过在索引创建时提供索引级别设置index.routing_partition_size来完成的。 随着分区大小的增加，数据分布越均匀，代价是每个请求必须搜索更多分片，当设置了index.routing_partition_size参数时，shard_num = (hash(_routing) + hash(_id) % routing_partition_size) % num_primary_shards。   That is, the _routing field is used to calculate a set of shards within the index and then the _id is used to pick a shard within that set.也就是说，_routing字段用于计算索引中的一组分片，然后_id用于选择该集合中的分片。为了使用这个特性index.routing_partition_size参数的值必须大于1且小于小于索引的分片数ndex.number_of_shards。 
+Once enabled, the partitioned index will have the following limitations:
+    Mappings with join field relationships cannot be created within it.
+    All mappings within the index must have the _routing field marked as required. 
+启用后，分区索引将具有以下限制：无法在其中创建具有连接字段关系的映射。  索引中的所有映射都必须将_routing字段标记为必需。
+
+
+_source field ：_source字段包含在索引时传递的原始JSON文档正文。 _source字段本身没有被索引（因此不可搜索），但它被存储，以便在执行获取请求（如get或search）时可以返回它。虽然非常方便，但_source字段确实会在索引中产生存储开销。 因此，可以按如下方式禁用它：
+PUT tweets
+{
+  "mappings": {
+    "_doc": {
+      "_source": {
+        "enabled": false
+      }
+    }
+  }
+}
+Users often disable the _source field without thinking about the consequences, and then live to regret it. If the _source field isn’t available then a number of features are not supported:
+ The update, update_by_query, and reindex APIs. 
+On the fly highlighting. 
+The ability to reindex from one Elasticsearch index to another, either to change mappings or analysis, or to upgrade an index to a new major version. 
+The ability to debug queries or aggregations by viewing the original document used at index time. 
+Potentially in the future, the ability to repair index corruption automatically. 
+如果需要考虑磁盘不够，请增加压缩级别，而不是禁用_source。
+
+The metrics use case：The metrics use case is distinct from other time-based or logging use cases in that there are many small documents which consist only of numbers, dates, or keywords. There are no updates, no highlighting requests, and the data ages quickly so there is no need to reindex. Search requests typically use simple queries to filter the dataset by date or tags, and the results are returned as aggregations.In this case, disabling the _source field will save space and reduce I/O. It is also advisable to disable the _all field in the metrics case.
+
+Including / Excluding fields from _source ：一个专门级别的功能是能够在索引文档之后但在存储_source字段之前精简_source字段的内容。从_source中删除字段与禁用_source有类似的缺点，尤其是您无法将文档从一个Elasticsearch索引重新索引到另一个Elasticsearch索引。 这种情况下考虑使用source filtering。
+The includes/excludes parameters (which also accept wildcards) can be used as follows:
+
+PUT logs_meta_source
+{
+  "mappings": {
+    "_doc": {
+      "_source": {
+        "includes": [
+          "*.count",
+          "meta.*"
+        ],
+        "excludes": [
+          "meta.description",
+          "meta.other.*"
+        ]
+      }
+    }
+  }
+}
+
+
+PUT logs_meta_source/_doc/1
+{
+  "requests": {
+    "count": 10,
+    "foo": "bar"                     will be removed from the stored _source field
+  },
+  "meta": {
+    "name": "Some metric",
+    "description": "Some metric description",    will be removed from the stored _source field
+    "other": {
+      "foo": "one",                              will be removed from the stored _source field
+      "baz": "two"                               will be removed from the stored _source field
+    }
+  }
+}
+
+GET logs_meta_source/_search
+{
+  "query": {
+    "match": {
+      "meta.other.foo": "one"              We can still search on this field, even though it is not in the stored _source. 
+    }
+  }
+}
+结果如下
+{
+        "_index": "logs_meta_source",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 0.2876821,
+        "_source": {
+          "meta": {
+            "other": {},
+            "name": "Some metric"
+          },
+          "requests": {
+            "count": 10                      结果中没有被排除字段的值
+          }
+        }
+      }
