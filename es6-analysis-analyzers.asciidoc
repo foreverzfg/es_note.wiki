@@ -1,0 +1,645 @@
+Elasticsearch附带了各种内置分析器，无需进一步配置即可在任何索引中使用(Elasticsearch ships with a wide range of built-in analyzers, which can be used in any index without further configuration:)：
+Standard Analyzer ：The standard analyzer divides text into terms on word boundaries, as defined by the Unicode Text Segmentation algorithm. It removes most punctuation, lowercases terms, and supports removing stop words（标准分析器将文本按照单词边界（根据Unicode文本分割算法的定义）拆分成词项。它删除大多数标点符号、将词项小写，并支持删除停止词。）
+ Simple Analyzer The simple analyzer divides text into terms whenever it encounters a character which is not a letter. It lowercases all terms（Simple Analyzer 在遇到不是字母的字符时就将文本拆分成词项。并小写所有词项）. 
+Whitespace Analyzer The whitespace analyzer divides text into terms whenever it encounters any whitespace character. It does not lowercase terms（whitespace analyzer在遇到任何空格字符时就将文本拆分成词项，不会小写被拆分的词项）
+Stop Analyzer The stop analyzer is like the simple analyzer, but also supports removal of stop words（stop analyzer与simple analyzer一样，支持删除停用词）
+ Keyword Analyzer The keyword analyzer is a “noop” analyzer that accepts whatever text it is given and outputs the exact same text as a single term（keyword analyzer是一个“noop”分析器，它接受给定的任何文本，并输出与输入完全一样的文本作为一个词项（即将输入的内容作为一个关键词 term））. 
+Pattern Analyzer The pattern analyzer uses a regular expression to split the text into terms. It supports lower-casing and stop words(模式分析器使用正则表达式将文本拆分为词项。它支持小写转换和停用词). 
+Language Analyzers Elasticsearch provides many language-specific analyzers like english or french. 
+Fingerprint Analyzer The fingerprint analyzer is a specialist analyzer which creates a fingerprint which can be used for duplicate detection（ 指纹分析仪是一种专业分析仪，可创建可用于重复检测的指纹）.
+
+ 
+
+Configuring built-in analyzers ：内置analyzers无需任何配置即可直接使用。 但是，其中一些支持配置选项以改变其行为。 例如， standard 分析器可以配置为支持停用词列表：
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "std_english": { std_english分析器定义为基于标准分析器，但配置为支持删除预置的英语停用词
+          "type":      "standard",
+          "stopwords": "_english_"
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "my_text": {
+          "type":     "text",
+          "analyzer": "standard",         "my_text“字段使用未修改的standard分析器，
+          "fields": {
+            "english": {                        "my_text.english“字段使用自定义的std_english分析器，会删除字段中的停用词
+              "type":     "text",
+              "analyzer": "std_english" 
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "field": "my_text",                   索引结果为:[ the, old, brown, cow ]
+  "text": "The old brown cow"
+}
+
+POST my_index/_analyze
+{
+  "field": "my_text.english",     索引结果为[ old, brown, cow ]
+  "text": "The old brown cow"
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Standard Analyzer ：standard analyzer 是默认分析器，如果未指定，则使用该分析器。 它提供基于语法的标记化（基于Unicode文本分割算法，如Unicode标准附件＃29中所规定），适用于大多数语言。支持以下参数：
+max_token_length 
+The maximum token length. If a token is seen that exceeds this length then it is split at max_token_length intervals. Defaults to 255.（最大词条长度，如果超过了指定值，那么就以配置的max_token_length 间隔进行分割，默认为255） 
+stopwords 
+A pre-defined stop words list like _english_ or an array containing a list of stop words. Defaults to \_none_.（预定义的停用词列表，如“_english_”或包含停用词列表的数组。 默认为\ _none_）。
+stopwords_path 
+The path to a file containing stop words.（包含信用停的文件路径） 
+
+
+例如：
+PUT my_index_standard_analyzer
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_english_analyzer": {
+          "type": "standard",
+          "max_token_length": 5,          词条长度为5
+          "stopwords": "_english_"        使用内置的_english_停用词
+        }
+      }
+    }
+  }
+}
+
+GETmy_index_standard_analyzer/_analyze
+{
+  "analyzer": "my_english_analyzer",
+  "text": "123456789 2 QUICK Brown-Foxes"
+}
+分析产生的词条如下：[12345,6789,2,quick,brown, foxes]
+
+standard analyzer没有charset filter,有一个Standard Tokenizer和三Token Filters （Standard Token Filter、Lower Case Token Filter、Stop Token Filter (disabled by default)）。如果您需要在配置参数之外自定义标准分析器，则需要将其重新创建为自定义分析器并通常通过添加token filters进行修改。 这将重新创建内置标准分析器，
+PUT /standard_example
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "rebuilt_standard": {
+          "tokenizer": "standard", 因为standard analyzer只有一个Standard Tokenizer
+          "filter": [
+            "lowercase"            You’d add any token filters after lowercase. 
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Simple Analyzer ：只要遇到不是字母的字符，simple analyzer 就会将文本分成多个词项。 所有词项均小写。如：
+POST _analyze
+{
+  "analyzer": "simple",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}
+产生的结果[ the, quick, brown, foxes, jumped, over, the, lazy, dog, s, bone ]
+
+simple analyzer没有其他的配置项可以配置，他只有一个Lower Case Tokenizer。If you need to customize the simple analyzer then you need to recreate it as a custom analyzer and modify it, usually by adding token filters. This would recreate the built-in simple analyzer（如果您需要自定义简单分析器，则需要将其重新创建为自定义分析器并进行修改，通常是通过添加令牌过滤器。 这将重新创建内置的简单分析器）、PUT /simple_example
+PUT /simple_example
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "rebuilt_simple": {
+          "tokenizer": "lowercase", 因为simple analyzer只有一个Lower Case Tokenizer
+          "filter": [                 可以在这里面添加任何token filters
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+Whitespace Analyzer ：The whitespace analyzer breaks text into terms whenever it encounters a whitespace character.  不会将词项小写。例如
+POST _analyze
+{
+  "analyzer": "whitespace",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}产生的词条如下：[ The, 2, QUICK, Brown-Foxes, jumped, over, the, lazy, dog's, bone. ]
+ whitespace analyzer也没有其他的配置项可以配置，他只有一个Whitespace Tokenizer。If you need to customize the whitespace analyzer then you need to recreate it as a custom analyzer and modify it, usually by adding token filters. This would recreate the built-in whitespace analyzer （如果您需要自定义空白分析器，则需要将其重新创建为自定义分析器并进行修改，通常是通过添加令牌过滤器。 这将重新创建内置的空白分析器）。
+PUT /whitespace_example
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "rebuilt_whitespace": {
+          "tokenizer": "whitespace", 因为 whitespace analyzer 只有一个Whitespace Tokenizer
+          "filter": [         You’d add any token filters here. 
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+Stop Analyzer ：The stop analyzer is the same as the simple analyzer（在遇到非字母字符时进行分割） but adds support for removing stop words. It defaults to using the _english_ stop words.（小写，并默认使用内置的_english_停用词，而 simple analyzer只是小写，虽然也支持停用词，但默认没有使用，需要显示指定）
+POST _analyze
+{
+  "analyzer": "stop",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}
+分析产生的词项如下：[ quick, brown, foxes, jumped, over, lazy, dog, s, bone ] 在非字母字符时进行分割，小写词项，并去掉停用词。
+ stop analyzer支持以下两个配置：
+stopwords 
+A pre-defined stop words list like _english_ or an array containing a list of stop words. Defaults to _english_. 
+stopwords_path 
+The path to a file containing stop words. This path is relative to the Elasticsearch config directory（包含停用词的文件的路径。 此路径相对于Elasticsearch配置目录）. 
+
+
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_stop_analyzer": {
+          "type": "stop",
+          "stopwords": ["the", "over"]
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_stop_analyzer",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}
+结果如下：
+[ quick, brown, foxes, jumped, lazy, dog, s, bone ] 这里面没有了over，因为over作为停用词被删除了。
+ stop analyzer的Tokenizer（词条生成器）是Lower Case Tokenizer，Token filters （词条过滤器)是Stop Token Filter. If you need to customize the stop analyzer beyond the configuration parameters then you need to recreate it as a custom analyzer and modify it, usually by adding token filters. This would recreate the built-in stop analyzer(如果您需要在配置参数之外自定义停止分析器，则需要将其重新创建为自定义分析器并进行修改，通常是通过添加令牌过滤器。 这将重新创建内置的停止分析器）
+PUT /stop_example
+{
+  "settings": {
+    "analysis": {
+      "filter": {
+        "english_stop": {
+          "type":       "stop",
+          "stopwords":  "_english_" 
+        }
+      },
+      "analyzer": {
+        "rebuilt_stop": {
+          "tokenizer": "lowercase",
+          "filter": [
+            "english_stop"           You’d add any token filters after english_stop. 
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Keyword Analyzer ：The keyword analyzer is a “noop” analyzer which returns the entire input string as a single token（将整个输入作为一个词条）
+POST _analyze
+{
+  "analyzer": "keyword",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}
+结果如下[ The 2 QUICK Brown-Foxes jumped over the lazy dog's bone. ]与输入的内容一样
+ keyword analyzer没有其他配置项，其只有一个Keyword Tokenizer （关键字词条生成器）。If you need to customize the keyword analyzer then you need to recreate it as a custom analyzer and modify it, usually by adding token filters. Usually, you should prefer the Keyword type when you want strings that are not split into tokens, but just in case you need it, this would recreate the built-in keyword analyzer
+PUT /keyword_example
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "rebuilt_keyword": {
+          "tokenizer": "keyword",因为 keyword analyzer只有一个Keyword Tokenizer
+          "filter": [         You’d add any token filters here. 
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+Pattern Analyzer ：pattern analyzer （模式分析器）使用正则表达式将文本拆分为词条。 正则表达式应该与词条分隔符匹配，而不是与词条本身匹配。 正则表达式默认为\ W +（或所有非单词字符）（The pattern analyzer uses a regular expression to split the text into terms. The regular expression should match the token separators not the tokens themselves. The regular expression defaults to \W+ (or all non-word characters)）。The pattern analyzer uses Java Regular Expressions.一个编写得很糟糕的正则表达式可能运行得非常慢，甚至抛出一个StackOverflowError并导致它运行的节点突然退出。
+POST _analyze
+{
+  "analyzer": "pattern",
+  "text": "The 2 QUICK Brown-Foxes jumped over the lazy dog's bone."
+}
+分析产生的结果如下：[ the, 2, quick, brown, foxes, jumped, over, the, lazy, dog, s, bone ]，因为默认的正则表达式为\ W +。且lowercase参数默认为true，所以小写了词项。
+pattern analyzer支持以下配置项：
+pattern 
+A Java regular expression, defaults to \W+.  一个Java正则表壳式，默认为\W+
+flags 
+Java regular expression flags. Flags should be pipe-separated, eg "CASE_INSENSITIVE|COMMENTS". 
+lowercase 
+Should terms be lowercased or not. Defaults to true. 
+stopwords 
+A pre-defined stop words list like _english_ or an array containing a list of stop words. Defaults to \_none_. 
+stopwords_path 
+The path to a file containing stop words. 
+
+
+例如：我们将模式分析器配置为在非单词字符或下划线（\ W | _）上拆分电子邮件地址，并将结果小写
+PUT my_index_pattern_analyzer
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_email_analyzer": {
+          "type":      "pattern",
+          "pattern":   "\\W|_",   需要对\进行转义因此是\\
+          "lowercase": true
+        }
+      }
+    }
+  }
+}
+
+POSTmy_index_pattern_analyzer/_analyze
+{
+  "analyzer": "my_email_analyzer",
+  "text": "John_Smith@foo-bar.com"
+}
+结果如下：[ john, smith, foo, bar, com ]
+
+更复杂一点的表达式：
+"pattern": "([^\\p{L}\\d]+)|(?<=\\D)(?=\\d)|(?<=\\d)(?=\\D)|(?<=[\\p{L}&&[^\\p{Lu}]])(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}[\\p{L}&&[^\\p{Lu}]])"
+
+拆分"MooseX::FTPClass2_beta"结果为：[ moose, x, ftp, class, 2, beta ]
+
+([^\p{L}\d]+)                   # swallow non letters and numbers,
+| (?<=\D)(?=\d)                 # or non-number followed by number,
+| (?<=\d)(?=\D)                 # or number followed by non-number,
+| (?<=[ \p{L} && [^\p{Lu}]])    # or lower case
+  (?=\p{Lu})                    #   followed by upper case,
+| (?<=\p{Lu})                   # or upper case
+  (?=\p{Lu}                     #   followed by upper case
+    [\p{L}&&[^\p{Lu}]]          #   then lower case
+  )
+
+
+pattern analyzer的Tokenizer （词条生成器）为Pattern Tokenizer ，Token Filters （词条过滤器为）Lower Case Token Filter与 Stop Token Filter (disabled by default) 。If you need to customize the pattern analyzer beyond the configuration parameters then you need to recreate it as a custom analyzer and modify it, usually by adding token filters. This would recreate the built-in pattern analyzer
+
+PUT /pattern_example
+{
+  "settings": {
+    "analysis": {
+      "tokenizer": {
+        "split_on_non_word": {
+          "type":       "pattern",
+          "pattern":    "\\W+"      The default pattern is \W+ which splits on non-word characters and this is where you’d change it. 
+        }
+      },
+      "analyzer": {
+        "rebuilt_pattern": {
+          "tokenizer": "split_on_non_word",
+          "filter": [
+            "lowercase"                                        You’d add other token filters after lowercase
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+Language Analyzers ：A set of analyzers aimed at analyzing specific language text. The following types are supported: arabic, armenian, basque, bengali, brazilian, bulgarian, catalan, cjk, czech, danish, dutch, english, finnish, french, galician, german, greek, hindi, hungarian, indonesian, irish, italian, latvian, lithuanian, norwegian, persian, portuguese, romanian, russian, sorani, spanish, swedish, turkish, thai.（一组分析器，旨在分析特定的语言文本。 支持以下类型：阿拉伯语，亚美尼亚语，巴斯克语，孟加拉语，巴西语，保加利亚语，加泰罗尼亚语，cjk语，捷克语，丹麦语，荷兰语，英语，芬兰语，法语，加利西亚语，德语，希腊语，印地语，匈牙利语，印尼语，爱尔兰语，意大利语， 拉脱维亚语，立陶宛语，挪威语，波斯语，葡萄牙语，罗马尼亚语，俄语，sorani，西班牙语，瑞典语，土耳其语，泰语。）
+
+
+
+
+
+Excluding words from stemming（排除词干？）
+The stem_exclusion parameter allows you to specify an array of lowercase words that should not be stemmed. Internally, this functionality is implemented by adding the keyword_marker token filter with the keywords set to the value of the stem_exclusion parameter（stem_exclusion参数允许您指定不应作为词干的小写单词数组。在内部，这个功能是通过添加关键字标记令牌过滤器实现的，关键字设置为stem_exclusion参数的值）.
+The following analyzers support setting custom stem_exclusion list: arabic, armenian, basque, bengali, bulgarian, catalan, czech, dutch, english, finnish, french, galician, german, hindi, hungarian, indonesian, irish, italian, latvian, lithuanian, norwegian, portuguese, romanian, russian, sorani, spanish, swedish, turkish.
+
+If you do not intend to exclude words from being stemmed (the equivalent of the stem_exclusion parameter above), then you should remove the keyword_marker token filter from the custom analyzer configuration.（如果不打算排除词干中的单词（相当于上面的stem_exclusion参数），那么应该从自定义分析器配置中删除关键字_marker token filter）
+
+
+PUT /english_example
+{
+  "settings": {
+    "analysis": {
+      "filter": {
+        "english_stop": {
+          "type":       "stop",
+          "stopwords":  "_english_"    The default stopwords can be overridden with the stopwords or stopwords_path parameters. 
+        },
+        "english_keywords": {
+          "type":       "keyword_marker",
+          "keywords":   ["example"]                             This filter should be removed unless there are words which should be excluded from stemming（除非有词语应该从词干中排除，否则应删除此过滤器）. 
+        },
+        "english_stemmer": {
+          "type":       "stemmer",
+          "language":   "english"
+        },
+        "english_possessive_stemmer": {
+          "type":       "stemmer",
+          "language":   "possessive_english"
+        }
+      },
+      "analyzer": {
+        "rebuilt_english": {
+          "tokenizer":  "standard",
+          "filter": [                                                         
+            "english_possessive_stemmer",
+            "lowercase",
+            "english_stop",
+            "english_keywords",
+            "english_stemmer"
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Fingerprint Analyzer ：fingerprint analyzer （指纹分析器）实现了一种指纹识别算法。输入文本被转换成小写的，标准化以删除扩展字符，排序，重复数据删除并连接成单个词条。 如果配置了停用词列表，则也会删除停用词。
+POST _analyze
+{
+  "analyzer": "fingerprint",
+  "text": "Yes yes, Gödel said this sentence is consistent and."
+}将会产生单个词项：[ and consistent godel is said sentence this yes ]
+fingerprint analyzer支持以下配置：
+
+separator 
+The character to use to concate the terms. Defaults to a space（用于连接词项的字符。 默认为空格）。. 
+max_output_size 
+The maximum token size to emit. Defaults to 255. Tokens larger than this size will be discarded（词条的最大长度，默认255，若词条长度超过这个大小，就产生的词条将被丢弃）. 
+stopwords 
+A pre-defined stop words list like _english_ or an array containing a list of stop words. Defaults to \_none_. 
+stopwords_path 
+The path to a file containing stop words. 
+
+
+
+PUT my_index_fingerprint_analyzer
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_fingerprint_analyzer": {
+          "type": "fingerprint",
+          "stopwords": "_english_",
+          "separator":"&",          用&连接词项
+          "max_output_size":100
+        }
+      }
+    }
+  }
+}
+
+POST my_index_fingerprint_analyzer/_analyze
+{
+  "analyzer": "my_fingerprint_analyzer",
+  "text": "Yes yes, Gödel said this sentence is consistent and."
+}
+
+生成的词条为[consistent&godel&said&sentence&yes]
+
+若分析
+POST my_index_fingerprint_analyzer/_analyze
+{
+  "analyzer": "my_fingerprint_analyzer",
+  "text": "Yes yes, Gödel said this sentence is consistent and.fingerprint analyzer to use the pre-defined list of English stop words:"
+}
+则不会产生词条，因为 "max_output_size":100限制了产生的最大词条长度为100，若超过了，那么产生的词条就被丢弃。
+
+
+fingerprint analyzer由一个Standard Tokenizer与多个Token Filters (in order) Lower Case Token Filter、 ASCII Folding Token Filter、 Stop Token Filter (disabled by default) 、Fingerprint Token Filter组成。
+If you need to customize the fingerprint analyzer beyond the configuration parameters then you need to recreate it as a custom analyzer and modify it, usually by adding token filters. This would recreate the built-in fingerprint analyzer 。
+PUT /fingerprint_example
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "rebuilt_fingerprint": {
+          "tokenizer": "standard",  由一个Standard Tokenizer组成
+          "filter": [                     You’d add other token filters after lowercase
+            "lowercase",
+            "asciifolding",
+            "fingerprint"
+          ]
+        }
+      }
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Custom Analyzer ：当内置分析器无法满足您的需求时，您可以创建一个使用以下适当组合的自定义分析器：
+1、zero or more character filters(零个或多个字符过滤器);
+2、 a tokenizer（一个标记器、一个词条生成器）
+3、zero or more token filters.（零个或多个词条过滤器。） 
+custom analyzer 支持以下参数配置：
+tokenizer 
+A built-in or customised tokenizer. (Required) 
+char_filter 
+An optional array of built-in or customised character filters. 
+filter 
+An optional array of built-in or customised token filters. 
+position_increment_gap 
+When indexing an array of text values, Elasticsearch inserts a fake "gap" between the last term of one value and the first term of the next value to ensure that a phrase query doesn’t match two terms from different array elements. Defaults to 100. See position_increment_gap for more（索引文本值数组时，Elasticsearch会在前一个值的最后一个词项和下一个值的第一个词项之间插入一个虚假的“间隙”，以确保短语查询与来自不同数组元素的两个词项不匹配。 默认为100.有关更多信息，请参阅position_increment_gap。）. 
+
+例如自定义 的analyzer由Character Filter （HTML Strip Character Filter）、Tokenizer （Standard Tokenizer）、Token Filters （Lowercase Token Filter、 ASCII-Folding Token Filter）组成
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_custom_analyzer": {
+          "type":      "custom", 
+          "tokenizer": "standard",
+          "char_filter": [
+            "html_strip"
+          ],
+          "filter": [
+            "lowercase",
+            "asciifolding"
+          ]
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_custom_analyzer",
+  "text": "Is this <b>déjà vu</b>?"
+}结果如下[ is, this, deja, vu ]
+
+下面展示一个完全自定义的分析器
+Character Filter ：Mapping Character Filter, configured to replace :) with _happy_ and :( with _sad_ 
+Tokenizer ：Pattern Tokenizer, configured to split on punctuation characters 
+Token Filters ：Lowercase Token Filter 、 Stop Token Filter, configured to use the pre-defined list of English stop words 
+
+PUT my_index
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "my_custom_analyzer": {   自定义的分析器名
+          "type": "custom",        分析器类型为自定义
+          "char_filter": [          自定义"my_custom_analyzer"分析器的char_filter为 "emoticons"（也是下面自定义的）
+            "emoticons" 
+          ],
+          "tokenizer": "punctuation",                          自定义"my_custom_analyzer"分析器的tokenizer使用自定义的  "punctuation"
+          "filter": [                                                     自定义"my_custom_analyzer"分析器的token filter使用内置的  "lowercase"与自定义的 "english_stop"
+            "lowercase",
+            "english_stop" 
+          ]
+        }
+      },
+      "tokenizer": {
+        "punctuation": {                                    自定义的tokenizer名为punctuation，类型是"pattern"
+          "type": "pattern",
+          "pattern": "[ .,!?]"
+        }
+      },
+      "char_filter": {
+        "emoticons": { 
+          "type": "mapping",
+          "mappings": [
+            ":) => _happy_",
+            ":( => _sad_"
+          ]
+        }
+      },
+      "filter": {
+        "english_stop": { 
+          "type": "stop",
+          "stopwords": "_english_"
+        }
+      }
+    }
+  }
+}
+
+POST my_index/_analyze
+{
+  "analyzer": "my_custom_analyzer",
+  "text":     "I'm a :) person, and you?"
+}结果如下：[ i'm, _happy_, person, you ]
