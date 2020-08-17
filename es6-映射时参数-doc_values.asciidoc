@@ -1,0 +1,17 @@
+doc_values ：大多数字段默认是索引的，这使得它们可以搜索。倒排索引允许查询在排序的唯一词项列表中查找搜索项，并从该项词项中立即访问包含该词项的文档列表。排序、聚合、通过脚本访问字段的值需要一种不同的数据访问模式（需要通过文档找到字段中的词项而不是通过词项找到文档）doc_value是磁盘上的数据结构（Doc values are the on-disk data structure），在文档索引时构建。它们存储与_source相同的值，但是以面向列的方式存储，这对于排序和聚合更有效。 几乎所有字段类型都支持Doc值，但已分析的字符串字段除外（exception of analyzed string fields）。支持doc_value的所有字段都默认启用它们。 如果您确定不需要对字段进行排序或聚合，或者从脚本访问字段值，则可以禁用doc值以节省磁盘空间：
+PUT my_index_doc_value
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "status_code": { 默认启用了doc_value
+          "type":       "keyword"
+        },
+        "session_id": {                  禁用了doc_value，但仍然可以被查询
+          "type":       "keyword",
+          "doc_values": false
+        }
+      }
+    }
+  }
+}
