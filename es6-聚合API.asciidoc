@@ -1,0 +1,868 @@
+权重平均值weighted_avg：根据值的权重求平均值，计算公式：∑(value * weight) / ∑(weight)  。weighted_avg 参数如下
+value: 配置提供值的字段或脚本             必填                  value参数的filed必须指定，表示获取值的字段,missing可选，表示字段没值时提供的默认值
+weight:       配置提供权重的字段或脚本   必填               weight参数的filed必须指定，表示获取值的字段,missing可选，表示字段没值时提供的默认值
+format:  返回影响里面的数字模式           可选
+value_type:关于纯脚本或未映射字段的值的提示   可选
+例如文档有grade字段表示分数，weight字段表示权重，那么求权重平均值为
+POST /exams/_search
+{
+    "size": 0,
+    "aggs" : {
+        "weighted_grade": {
+            "weighted_avg": {
+                "value": {
+                    "field": "grade"
+                },
+                "weight": {
+                    "field": "weight"
+                }
+            }
+        }
+    }
+}
+注意：value字段可以是多值，但weight字段的值必须是单值，
+field字段也可以用脚本指定值
+POST /exams/_search
+{
+    "size": 0,
+    "aggs" : {
+        "weighted_grade": {
+            "weighted_avg": {
+                "value": {
+                    "script": "doc.grade.value + 1"
+                },
+                "weight": {
+                    "script": "doc.weight.value + 1"
+                }
+            }
+        }
+    }
+}
+
+地理边界聚合geo_bounds：用来统计包含选中文档的地理范围（即查询出来的所有文档在哪个地理范围内）
+PUT /museums
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "location": {
+                    "type": "geo_point"
+                }
+            }
+        }
+    }
+}
+POST /museums/_doc/_bulk?refresh
+{"index":{"_id":1}}
+{"location": "52.374081,4.912350", "city": "Amsterdam", "name": "NEMO Science Museum"}
+{"index":{"_id":2}}
+{"location": "52.369219,4.901618", "city": "Amsterdam", "name": "Museum Het Rembrandthuis"}
+{"index":{"_id":3}}
+{"location": "52.371667,4.914722", "city": "Amsterdam", "name": "Nederlands Scheepvaartmuseum"}
+{"index":{"_id":4}}
+{"location": "51.222900,4.405200", "city": "Antwerp", "name": "Letterenhuis"}
+{"index":{"_id":5}}
+{"location": "48.861111,2.336389", "city": "Paris", "name": "Musée du Louvre"}
+{"index":{"_id":6}}
+{"location": "48.860000,2.327000", "city": "Paris", "name": "Musée d'Orsay"}
+
+POST /museums/_search?size=0
+{
+    "query" : {
+        "match" : { "name" : "musée" }
+    },
+    "aggs" : {
+        "viewport" : {
+            "geo_bounds" : {
+                "field" : "location", 
+                                "wrap_longitude" : true  是一个可选参数，它指定是否允许边界框与国际日期行重叠。默认值为真。
+            }
+        }
+    }
+}
+结果如下：表示查询的文档在 "top_left与"bottom_right这个范围内
+"aggregations": {
+    "viewport": {
+      "bounds": {
+        "top_left": {
+          "lat": 48.86111099738628,
+          "lon": 2.3269999679178
+        },
+        "bottom_right": {
+          "lat": 48.85999997612089,
+          "lon": 2.3363889567553997
+        }
+      }
+    }
+  }
+地理加权质心聚合geo_centroid：用于计算Geo-point数据类型字段的所有坐标值的加权质心
+POST /museums/_search?size=0
+{
+  "query": {
+    "match": {
+      "name": "Musée"
+    }
+  },
+    "aggs" : {
+        "centroid" : {
+            "geo_centroid" : {
+                "field" : "location" 
+            }
+        }
+    }
+}
+结果如下
+"aggregations": {
+    "centroid": {
+      "location": {
+        "lat": 48.86055548675358,  这个坐标就是查询结果里面两个文档的中心点
+        "lon": 2.3316944623366
+      },
+      "count": 2
+    }
+  }
+
+POST /museums/_search?size=0
+{
+    "aggs" : {
+        "cities" : {
+            "terms" : { "field" : "city.keyword" },
+            "aggs" : {  对terms聚合的结果进行质心统计
+                "centroid" : {
+                    "geo_centroid" : { "field" : "location" }
+                }
+            }
+        }
+    }
+}
+结果如下
+"aggregations": {
+    "cities": {
+      "doc_count_error_upper_bound": 0,
+      "sum_other_doc_count": 0,
+      "buckets": [
+        {
+          "key": "Amsterdam",
+          "doc_count": 3,
+          "centroid": {
+            "location": {
+              "lat": 52.371655656024814,
+              "lon": 4.909563297405839
+            },
+            "count": 3
+          }
+        },
+        {
+          "key": "Paris",
+          "doc_count": 2,
+          "centroid": {
+            "location": {
+              "lat": 48.86055548675358,
+              "lon": 2.3316944623366
+            },
+            "count": 2
+          }
+        },
+        {
+          "key": "Antwerp",
+          "doc_count": 1,
+          "centroid": {
+            "location": {
+              "lat": 51.22289997059852,
+              "lon": 4.40519998781383
+            },
+            "count": 1
+          }
+        }
+      ]
+    }
+
+百分位聚合percentiles：一种多值度量标准聚合，用于计算从聚合文档中提取的数值的一个或多个百分位数。 可以从文档中的特定数字字段提取这些值，也可以通过提供的脚本生成这些值。百分位数显示出一定百分比的观察值出现的点。 例如，第95百分位数是大于观察值的95％的值。百分位数通常用于查找异常值。 在正态分布中，第0.13和99.87百分位表示与平均值的三个标准偏差。 任何超出三个标准偏差的数据通常被认为是异常。当检索到一系列百分位数时，它们可用于估计数据分布并确定数据是否偏斜，双峰等。默认情况下，百分位度量将生成百分位数范围：[1,5,25,50,75,95,99]。假设统计网页加载时间
+GET latency/_search
+{
+    "size": 0,
+    "aggs" : {
+        "load_time_outlier" : {
+            "percentiles" : {
+                "field" : "load_time" 数字字段
+            }
+        }
+    }
+}结果如下
+{    ...
+   "aggregations": {
+      "load_time_outlier": {
+         "values" : {
+            "1.0": 5.0,
+            "5.0": 25.0,
+            "25.0": 165.0,
+            "50.0": 445.0,
+            "75.0": 725.0,
+            "95.0": 945.0,
+            "99.0": 985.0
+         }
+      }
+   }
+}聚合将返回默认范围内每个百分位数的计算值。 如果我们假设响应时间以毫秒为单位，则很明显网页通常在10-725ms内加载，但偶尔会出现945-985ms的峰值。通常管理员对极端值更有兴趣，我们可以只指定我们感兴趣的百分比（请求的百分位数必须是0到100之间的值）
+GET latency/_search
+{
+    "size": 0,
+    "aggs" : {
+        "load_time_outlier" : {
+            "percentiles" : {
+                "field" : "load_time",
+                "percents" : [95, 99, 99.9] 
+            }
+        }
+    }
+}
+GET bank/_search
+{
+  "size":0,
+  "aggs": {
+    "account_number_percentiles": {
+      "percentiles": {
+        "script": {
+          "source":"doc['account_number'].value * params.factor",
+          "params": {
+            "factor":1.2
+          }
+        }
+      }
+    }
+  }
+}
+近似算法必须平衡内存利用率和估计精度。 可以使用compression 参数来控制该平衡,TDigest算法使用多个“节点”来估计百分位数 - 可用节点越多，与数据量成比例的准确度（和大内存占用量）就越高。 压缩参数将最大节点数限制为20 *压缩。因此，通过增加压缩值，可以以增加内存为代价来提高百分位数的精度。较大的压缩值也使算法变慢，因为底层树数据结构的大小增加，导致操作更加昂贵。默认的压缩值为100。一个“节点”使用大约32字节的内存，所以在最坏的情况下（大量数据按顺序排序到达），默认设置将产生大约64KB（20 * 32 * 100）的TDigest。在实践中，数据趋向于更为随机，而精简将使用更少的内存。
+GET bank/_search
+{
+  "size":0,
+  "aggs": {
+    "account_number_percentiles": {
+      "percentiles": {
+        "script": {
+          "source":"doc['account_number'].value * params.factor",
+          "params": {
+            "factor":1.2
+          }
+        },
+        "tdigest":{
+          "compression":20  控制内存使用和逼近误差
+        }
+      }
+    }
+  }
+}
+
+脚本度量聚合：一种执行脚本提供度量标准输出的度量聚合
+PUT /transactions/_doc/_bulk?refresh
+{"index":{"_id":1}}
+{"type": "sale","amount": 80}
+{"index":{"_id":2}}
+{"type": "cost","amount": 10}
+{"index":{"_id":3}}
+{"type": "cost","amount": 30}
+{"index":{"_id":4}}
+{"type": "sale","amount": 130}
+假设这个transactions索引有两个分片A与B，其中文档1与3在A分片，2与4在B分片，
+POST transactions/_search?size=0
+{
+    "query" : {
+        "match_all" : {}
+    },
+    "aggs": {
+        "profit": {
+            "scripted_metric": {
+                "init_script" : "state.transactions = []",
+                "map_script" : "state.transactions.add(doc.type.value == 'sale' ? doc.amount.value : -1 * doc.amount.value)", 
+                               "combine_script" : "double profit = 0; for (t in state.transactions) { profit += t } return profit",
+                               "reduce_script" : "double profit = 0; for (a in states) { profit += a } return profit"
+            }
+        }
+    }
+}
+
+value_count：用于计算从聚合文档中提取的值的数量。
+POST /bank/_search?size=0
+{
+  "aggs": {
+    "stats_count": {
+      "value_count": {
+        "field": "state.keyword"
+      }
+    }
+  }
+}
+
+Auto-interval Date Histogram Aggregation:自动日期间隔时间直方图聚合，类似于日期直方图聚合的多桶聚合，除了不提供用作每个桶的宽度的间隔之外，提供目标桶数，指示所需的桶的数量，并且桶的间隔自动选择为最佳 实现这一目标。 返回的桶数始终小于或等于此目标数。
+如
+POST /sales/_search?size=0
+{
+    "aggs" : {
+        "sales_over_time" : {
+            "auto_date_histogram" : {
+                "field" : "date",
+                "format" : "yyyy-MM-dd"，如果没有指定format,那么默认会用字段里面的格式
+                "buckets" : 10        指定最多返回10个桶，那么会自动将索引里面的数据按一定的间隔分组，返回的桶楼不大于10（如果不指定buckets参数，默认值为10）
+            }
+        }
+    }
+}
+
+地理距离聚合geo_distance：默认单位是米，可通过unit参数指定，有两种距离计算模式：弧arc（默认）和平面plane。 弧度计算是最准确的。 平面最快但不准确的。 当您的搜索环境“狭窄”时，请考虑使用平面，并跨越较小的地理区域（约5公里）。 对于跨越非常大的区域（例如，跨大陆搜索）的搜索，平面将返回更高的误差范围。 可以使用distance_type参数设置距离计算类型。 keyed参数置为true会将唯一的字符串键与每个存储桶关联，并将范围作为哈希而不是数组返回：也可以为每个范围指定一个Key
+PUT /museums
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "location": {
+                    "type": "geo_point"
+                }
+            }
+        }
+    }
+}
+
+POST /museums/_doc/_bulk?refresh
+{"index":{"_id":1}}
+{"location": "52.374081,4.912350", "name": "NEMO Science Museum"}
+{"index":{"_id":2}}
+{"location": "52.369219,4.901618", "name": "Museum Het Rembrandthuis"}
+{"index":{"_id":3}}
+{"location": "52.371667,4.914722", "name": "Nederlands Scheepvaartmuseum"}
+{"index":{"_id":4}}
+{"location": "51.222900,4.405200", "name": "Letterenhuis"}
+{"index":{"_id":5}}
+{"location": "48.861111,2.336389", "name": "Musée du Louvre"}
+{"index":{"_id":6}}
+{"location": "48.860000,2.327000", "name": "Musée d'Orsay"}
+POST /museums/_search?size=0
+{
+    "aggs" : {
+        "rings" : {
+            "geo_distance" : {
+                "field" : "location",
+                "origin" : "52.3760, 4.894", 设定一个原点
+                "unit" : "km",  ranges单位为千米
+                "distance_type" : "plane", 计算模式为平面
+                "ranges" : [     指定范围
+                    { "to" : 100 },
+                    { "from" : 100, "to" : 300， "key": "second_ring" },
+                    { "from" : 300 }
+                ]，
+                "keyed": true
+            }
+        }
+    }
+}
+
+地理范围聚合geohash_grid：将地理位置用一个个单元格表示，单元格精确分为1-12级，级数越高，表示的地理范围越小越精确。
+POST /museums/_search?size=0
+{
+    "aggregations" : {
+        "large-grid" : {
+            "geohash_grid" : {
+                "field" : "location",
+                "precision" : 3 三级地理范围，那么会把上面的文档按所处理的地理单元格聚合，结果如下
+            }
+        }
+    }
+}
+{
+ 
+    "aggregations": {
+        "large-grid": {
+            "buckets": [
+                {
+                    "key": "u17",
+                    "doc_count": 3
+                },
+                {
+                    "key": "u09",
+                    "doc_count": 2
+                },
+                {
+                    "key": "u15",
+                    "doc_count": 1
+                }
+            ]
+        }
+    }
+}
+当请求详细存储桶（通常用于显示“放大”地图）时，应该应用像geo_bounding_box这样的过滤器来缩小主题区域，否则可能会创建和返回数百万个存储桶。
+POST /museums/_search?size=0
+{
+    "aggregations" : {
+        "zoomed-in" : {
+            "filter" : {
+                "geo_bounding_box" : {
+                    "location" : {   相当于指定主题区域
+                        "top_left" : "52.4, 4.9",
+                        "bottom_right" : "52.3, 5.0"
+                    }
+                }
+            },
+            "aggregations":{
+                "zoom1":{
+                    "geohash_grid" : {
+                        "field": "location",
+                        "precision": 8  地理级别为8级，可选，默认为5级
+                    }
+                }
+            }
+        }
+    }
+}
+global聚合：定义搜索执行上下文中的所有文档（不受搜索查询本身的影响）的单个存储桶。 此上下文由您搜索的索引和文档类型定义。
+GET bank/_search
+{
+  "query":{
+    "match": {
+      "state": "PA"  搜索条件
+    }
+  },
+  "aggs": {
+    "global_aggs_totalAge": {
+      "global": {},   空的内容
+      "aggs":{
+        "total_age":{ 子聚合，
+          "sum": {
+            "field": "age"
+          }
+        }
+      }
+    },
+    "Pa_total_age":{  
+      "sum": {       //另一聚合，对查询条件结果的聚合
+        "field": "age"
+      }
+    }
+  }
+}
+结果如下：
+"aggregations": {
+    "global_aggs_totalAge": {
+      "doc_count": 1000,    global聚合的所有文档数
+      "total_age": {    global聚合的所有文档的Sum值
+        "value": 30171
+      }
+    },
+    "Pa_total_age": {  对查询结果聚合的值
+      "value": 711
+    }
+  }
+
+直方图聚合：基于多桶值的聚合，可应用于从文档中提取的数值。 它动态地在值上构建固定大小（按间隔）桶。例如，如果文档有保存价格（数字）的字段，我们可以将此聚合配置为动态构建具有间隔5的桶（在价格可能代表5美元的情况下）。 当聚合执行时，将评估每个文档的价格字段，并将其向下舍入到其最近的存储桶 - 例如，如果价格为32且存储桶大小为5，则舍入将产生30，因此文档将“ 落入与密钥30相关联的桶中。若某个桶中没有对应的文档，那么仍会出现该桶，且文档数为0，若想不出现文档数为0的桶，那么可以添加参数min_doc_count，表示桶中文档数量要大于等于这个值才会进行聚合。桶值的计算方式为Math.floor((value - offset) / interval) * interval + offset
+如
+POST /sales/_search?size=0
+{
+    "aggs" : {
+        "prices" : {
+            "histogram" : {
+                "field" : "price",
+                "interval" : 50,
+                "min_doc_count" : 1
+            }
+        }
+    }
+}
+结果如下
+"aggregations": {
+        "prices" : {
+            "buckets": [
+                {
+                    "key": 0.0,
+                    "doc_count": 1
+                },
+                {
+                    "key": 50.0,
+                    "doc_count": 1
+                },                   可以发现没有了key为100这个桶，也就是没有prices为100-150的文档
+                {
+                    "key": 150.0,
+                    "doc_count": 2
+                },
+                {
+                    "key": 200.0,
+                    "doc_count": 3
+                }
+            ]
+        }
+    }
+默认情况下，直方图返回数据本身范围内的所有桶，即具有最小值的文档将确定最小桶和具有最高值的文档 值将确定最大桶
+GET bank/_search?size=0
+{
+  "query":{
+    "match": {      "state": "PA"    }  },
+  "aggs": {
+    "Pa_min_age":{      "min": {        "field": "age"      }    },
+    "Pa_max_age":{      "max": {        "field": "age"      }    },
+    "age_ran": {      "histogram": {
+        "field": "age",
+        "interval": 5
+      }
+    }
+  }
+结果如下
+"aggregations": {
+    "Pa_min_age": {      "value": 22    }，
+    "Pa_max_age": {      "value": 40    },
+    "age_ran": {
+      "buckets": [
+        {          "key": 20,          "doc_count": 6        },
+        {          "key": 25,          "doc_count": 4        },
+        {          "key": 30,          "doc_count": 5        },  
+        {          "key": 35,          "doc_count": 7        },
+        {          "key": 40,          "doc_count": 1        }
+      ]
+    }
+  }
+若想从桶包括比文档中最小值还小或者比最大值最还大的桶，可使用extended_bounds进行设置，注意若设置了min_doc_count大于0，那么这extended_bounds设置就不起作用，例如
+"age_ran": {
+      "histogram": {
+        "field": "age",
+        "interval": 5,
+        "extended_bounds": {  强制设置最小，最大
+          "min": 18,
+          "max": 45
+        }
+      }
+    }
+结果如下：
+"age_ran": {
+      "buckets": [
+        {          "key": 15,          "doc_count": 0        }, 不在文档范围内的桶
+        {          "key": 20,          "doc_count": 6        },
+        {          "key": 25,          "doc_count": 4        },
+        {          "key": 30,          "doc_count": 5        },
+        {          "key": 35,          "doc_count": 7        },
+        {          "key": 40,          "doc_count": 1        },
+        {          "key": 45,          "doc_count": 0        }       
+      ]
+Offset参数用来做偏移，例如
+"age_ran_offset": {
+      "histogram": {
+        "field": "age",
+        "interval": 5,
+        "offset":2
+      }
+    },
+结果如下：
+ "age_ran_offset": {
+      "buckets": [
+        {          "key": 22,          "doc_count": 7        },
+        {          "key": 27,          "doc_count": 3        },
+        {          "key": 32,          "doc_count": 8        },
+        {          "key": 37,          "doc_count": 5        }
+      ]
+    },
+
+IP范围聚合
+GET /ip_addresses/_search
+{
+    "size": 0,
+    "aggs": {
+        "ip_ranges_aggs": {
+            "ip_range": {
+                "field": "ip",   IP字段
+                "ranges": [             范围
+                    { "key": "infinity", "to" : "10.0.0.5" }, key 为自定义的
+                    { "key": "and-beyond", "from" : "10.0.0.5" }
+                ],
+                "keyed": true
+            }
+        }
+    }
+}
+一次ip_range聚合只能得到两个桶（to 与 from）?结果如下
+"aggregations": {
+        "ip_ranges_aggs": {
+            "buckets": {
+                "infinity": {  自定义的Key名
+                    "to": "10.0.0.5", 表示IP在10.0.0.5之前的有10个文档
+                    "doc_count": 10
+                },
+                "and-beyond": { 自定义的Key名
+                    "from": "10.0.0.5", 表示IP在10.0.0.5之后的有260个文档
+                    "doc_count": 260
+                }
+            }
+        }
+
+缺值聚合missing：基于字段数据的单桶聚合，其创建当前文档集上下文中缺少字段值的所有文档的桶（实际上，缺少字段或具有配置的NULL值集）。 此聚合器通常与其他字段数据存储区聚合器（例如范围）结合使用，以返回由于缺少字段数据值而无法放置在任何其他存储区中的所有文档的信息。
+例如，返回所有没有价格的文档个数
+POST /sales/_search?size=0
+{
+    "aggs" : {
+        "products_without_a_price" : {
+            "missing" : { "field" : "price" }
+        }
+    }
+}结果如下：
+aggregations" : {
+        "products_without_a_price" : {
+            "doc_count" : 10
+        }
+    }
+
+嵌套聚合nested：一种特殊的单桶聚合，可以聚合嵌套文档，例如有索引
+PUT /index
+{
+  "mappings": {
+    "product" : {
+        "properties" : {
+            "resellers" : { 
+                       "type" : "nested",           嵌套
+                        "properties" : {
+                            "name" : { "type" : "text" },
+                            "price" : { "type" : "double" }
+                }
+            }
+        }
+    }
+  }
+}
+找出所有最低格的商品
+GET /_search
+{
+    "query" : {
+        "match" : { "name" : "led tv" }
+    },
+    "aggs" : {
+        "resellers" : {
+            "nested" : {   嵌套聚合
+                "path" : "resellers"      path指定路径
+            },
+            "aggs" : {
+                "min_price" : { "min" : { "field" : "resellers.price" } }
+            }
+        }
+    }
+}
+结果如下：
+"aggregations": {
+    "resellers": {
+      "doc_count": 0,
+      "min_price": {
+        "value": 350
+      }
+    }
+
+范围聚合range：基于多桶值源的聚合，使用户能够定义一组范围 - 每个范围代表一个桶。 在聚合过程期间，将针对每个桶范围检查每个文档（桶的范围可以重合，因此一个文档可以属于多个桶）提取的值并聚合到对应的桶中。 请注意，此聚合包括from值，并排除每个范围的to值。
+如GEt bank/_search?size=0
+{
+  "query":{
+    "match":{
+      "state":"PA"
+    }
+  },
+  "aggs":{
+    "age_range_aggs":{
+      "range": {
+         "field":"age",
+      "ranges":[
+        {"to":25},  范围是重合的
+        {"from":20, "to":26，"key" : "middle"},
+        {"from":25}
+        ]
+      }
+    }
+  }
+}
+返回"aggregations": {
+    "age_range_aggs": {
+      "buckets": [
+        {
+          "key": "*-25.0",
+          "to": 25,
+          "doc_count": 6
+        },
+        {
+          "key": "middle",  自定义的key名
+          "from": 20,
+          "to": 26,
+          "doc_count": 6
+        },
+        {
+          "key": "25.0-*",
+          "from": 25,
+          "doc_count": 17
+        }
+      ]
+    }
+使用脚本
+GEt bank/_search?size=0
+{
+  "query":{
+    "match":{
+      "state":"PA"
+    }
+  },
+  "aggs":{
+    "age_range_aggs":{
+      "range": {
+         "script":{
+           "source":"doc['age'].value + params.offsetAge",
+           "params": {
+             "offsetAge":5
+           }           
+          },
+      "ranges":[
+        {"to":25},
+        {"from":20, "to":26},
+        {"from":25}
+        ]
+      }
+    }
+｝
+
+使用预先定义的脚本
+1、先定义脚本
+POST /_scripts/convert_currency   为脚本Id
+{
+  "script": {
+    "source": "doc[params.field].value * params.offset"
+  }
+}
+GE bank/_search?size=0
+{
+  "query":{
+    "match":{
+      "state":"PA"
+    }
+  },
+  "aggs":{
+    "age_range_aggs":{
+      "range": {
+         "script":{
+           "id": "convert_currency", 指定脚本Id
+           "params": {
+            "field":"age",
+            "offset":5
+           }
+          },
+      "ranges":[
+        {"to":25},
+        {"from":20, "to":26},
+        {"from":25}
+        ]
+      }
+    }
+  }
+}
+
+
+反向嵌套聚合Reverse nested Aggregation：一种特殊的单桶聚合，可以从嵌套文档聚合父文档。 实际上，此聚合可以突破嵌套块结构并链接到其他嵌套结构或根文档，这允许在嵌套聚合中嵌套不属于嵌套对象的其他聚合。path参数 - 定义应该连接的嵌套对象字段。 默认值为空，这意味着它将连接回根/主文档级别。 该路径不能包含对嵌套对象字段的引用（即不能指定为与嵌套对象同一层的字段，不然就不叫反向嵌套---该字段不属于reverse_nested所在的嵌套聚合的嵌套结构）
+PUT /issues
+{
+    "mappings": {
+        "issue" : {
+            "properties" : {
+                "tags" : { "type" : "keyword" },
+                "comments" : { 
+                    "type" : "nested",
+                    "properties" : {
+                        "username" : { "type" : "keyword" },
+                        "comment" : { "type" : "text" }
+                    }
+                }
+            }
+        }
+    }
+}
+GET /issues/_search
+{
+  "query": {
+    "match_all": {}
+  },
+  "aggs": {
+    "comments": {
+      "nested": {
+        "path": "comments"
+      },
+      "aggs": {
+        "top_usernames": {
+          "terms": {
+            "field": "comments.username"
+          },
+          "aggs": {
+            "comment_to_issue": {
+              "reverse_nested": {},  在嵌套结构中加入更高级的父文档,通过path选项，reverse_nested聚合可以连接回不同的级别
+              "aggs": {
+                "top_tags_per_comment": {
+                  "terms": {
+                    "field": "tags"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+上面的聚合将返回评论者的用户名comments.username与每位评论者评论过问题的标签tag,结果如下
+"aggregations": {
+    "comments": {
+      "doc_count": 1,
+      "top_usernames": {
+        "doc_count_error_upper_bound" : 0,
+        "sum_other_doc_count" : 0,
+        "buckets": [
+          {
+            "key": "username_1",
+            "doc_count": 1,
+            "comment_to_issue": {
+              "doc_count": 1,
+              "top_tags_per_comment": {
+                "doc_count_error_upper_bound" : 0,
+                "sum_other_doc_count" : 0,
+                "buckets": [
+                  {
+                    "key": "tag_1",
+                    "doc_count": 1
+                  }
+                  ...
+                ]
+              }
+            }
+
+
+Sampler Aggregation：过滤聚合，用于将任何子聚合的处理限制为得分最高的文档的样本。使用场景：将分析的重点加强到高相关性匹配的文档而不是低质量匹配的潜在的文档，  降低仅使用样本可以产生有用结果的聚合的运行成本。
+
+POST /stackoverflow/_search?size=0
+{
+    "query": {
+        "query_string": {
+            "query": "tags:kibana OR tags:javascript"
+        }
+    },
+    "aggs": {
+        "sample": {
+            "sampler": {
+                "shard_size": 200   限制在每个分片上处理的样本中收集的最高得分文档数。 默认值为100
+            },
+            "aggs": {
+                "keywords": {
+                    "significant_terms": {
+                        "field": "tags",
+                        "exclude": ["kibana", "javascript"]
+                    }
+                }
+            }
+        }
+    }
+}
+Significant Terms Aggregation：一种返回集合中感兴趣或不常见的terms的集合。例如：
+1、当用户在文本中搜索“禽流感”时，建议使用“H5N1”，
+2、从信用卡所有者报告损失的交易历史中识别出“共同关联”的商人。
+3、为自动新闻分类器提供与股票符号ATI相关的关键词
+4、找到爆胎数量不成比例的轮胎制造商
+限制：1、significant_terms参数对应字段的值必须是索引值，不支持脚本）由于significant_terms聚合必须同时考虑前景和背景频率，因此在整个索引上使用脚本来获得用于比较的背景频率将非常昂贵。同样，由于相似的原因，DocValue不被支持作为术语数据的来源.
+2、不支持数字类型：不支持浮点字段作为significant_terms分析的主题。虽然整数或长字段可以用来表示诸如银行账户号码或类别号码之类的概念，但是浮点字段通常用于表示某物的数量。因此，单个浮点项对于这种频率分析是不有用的。
+3、如果有相当于match_all查询或没有提供索引子集的查询条件，则不应将significant_terms聚合用作最顶层聚合 - 在此方案中，前景集与背景集完全相同，因此 在观察文件频率方面没有差别。另一个考虑因素是significant_terms聚合在分片级别产生许多候选结果，只有在合并了所有分片的所有统计信息后才会在缩减节点上修剪。 因此，就RAM而言，将大子子聚合嵌入在后来丢弃许多候选术语的significant_terms聚合下可能是低效且成本高的。 在这些情况下，建议执行两次搜索 - 第一次提供一个合理的significant_terms列表，然后将这个术语列表添加到第二个查询中以返回并获取所需的子聚合。
+4、近似计数，结果中包含术语的文档数量的计数基于对每个分片返回的样本求和，因此可能是：
+     如果某些分片未在其顶部样本中提供给定术语的数字，则为低，
+     考虑背景频率时可能会计算高，因为它可能会计算已删除的文档
+像大多数设计决策一样，这是权衡的基础，我们选择以牺牲一些（通常很小的）不准确性为代价来提供快速性能。 但是，下一节中介绍的大小和分片大小设置提供了有助于控制准确性级别的工具
+
