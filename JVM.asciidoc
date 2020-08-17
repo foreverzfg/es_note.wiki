@@ -1,0 +1,331 @@
+Java对象创建：
+1）、JVM遇到New指令时，先检查New指令后的参数是否能在常量池中定位到一个类的符号引用、并且检查这个符号引用代表的类是否已经被加载、解析和初始化，如果没有就先进行类的加载过程。然后才在堆中分配一块内存（分配的大小在类加载完成后就可以确定）。 如果堆中的内存是绝对规整的，已用的内存与未用的内存分开，中间放一个指针作为分界点的指示器，那么分配时只需要将指针向未用的那边移动一段与对象大小相等的距离即可，这种称分配方式称为“指针碰撞 Bump The Pointer”。如果堆中的内存不连续，那么JVM维护着一个列表，记录哪些内存块是可用的，在分配时找一个足够大的内存块分配给对象并更新列表上的记录，这种方式称为“空闲列表Free List "。对象分配使用的方式与JVM堆中的内存是否规整有关，而这又是由JVM采用的垃圾收集器是否带有压缩整理功能决定。因此使用Serial、ParNew等带有Compact过程的收集器时，系统采用指针碰撞，而使用CMS这种基于Mark-Sweep算法的收集器时，通常使用空闲列表。在分配内存时同步的方式有两种：a）、对分配内存空间的动作进行同步处理，b)、把内存分配的动作按照线程划分在不同的空间里进行，即分个线程在Java堆中预先分配一小块内存，称为本地线程缓冲（Thread Local Allocation Buffer TLAB）哪个线程需要分配内存，就在该线程的TLAB中分配，只有在TLAB用完并分配新的TLAB时，才需要同步锁定。JVM是否使用TLAB可通过-XX:+/-UseTLAB进行控制。内存分配完，虚拟机需要将分配到的内存空间都初始化为零值，这一操作保证了对象的实例字段在Java代码中可以不赋初值就可以直接使用。
+2）、Java对象在内存中的布局分为三部分：对象头，实例数据，对齐填充
+3）、对象访问定位两种方式：使用句柄与直接指针。Java对象的使用需要通过栈上的reference数据来操作堆上的具体对象，reference是一个指向对象的引用。如果使用句柄访问，那么在Java堆中会划分出一块内存作为句柄池，栈上的reference中存储的就是对象的句柄地址，而句柄中包含了对象实例数据与类型数据各自的具体地址信息，这种方式的好处是reference串存储的是稳定的句柄地址，对象移动（垃圾收集时移动对象）时只会改变句柄中的实例数据指针，而栈上的reference本身不需要修改。另外一种是直接指针访问，reference中存储的就是对象的实际地址，这种方式处理速度快
+-XX:+PrintFlagsFinal -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions  -XX:+PrintGCDetails
+
+-XX:+<OPtions>开启Option参数     -XX:+HeapDumpOnOutOfMemoryError 开启内存溢出是生成堆转存快照
+-XX:-<OPtions>关闭Option参数     -XX:-StringCache       关闭字符串缓存
+-XX:<OPtions>=<Value>将Option参数的值设置为Value  -XX:PreBlockSpin=10 设置自旋锁默认自旋次数为10次
+内存管理参数
+参数
+默认值
+说明
+DisableExplicitGC
+关闭
+忽略来自System.gc()方法触发的垃圾收集
+ExplicitGCInvokesConcurrent
+关闭
+当收到System.gc()方法提交的垃圾收集申请时，使用CMS收集器进行收集
+UseSerialGC
+Client模式的虚拟机默认开启，其他模式关闭
+虚拟机运行在Client模式下的无默认值，打开后使用Serial+ Serial Old收集器组合进行内存回收
+UseParNewGC
+关闭
+打开后使用ParNew+Serial Old组合回收
+UseConcMarkSweepGC
+关闭
+打开后使用ParNew + CMS + Serial Old组合回收，若CMS收集器出现 Concurrent Mode Failure，则Serial Old收集器将作为后备收集器
+UseParallelGC
+Server模式的虚拟机默认开启，其他模式关闭
+打开后，使用Parallel Scavenge + Serial Old收集器组合回收
+UseParallelOldGC
+关闭
+打开后，使用Parallel Scavenge + Parallel Old收集器组合回收
+SurivorRatio
+8
+新生代中Eden区域与Survivor区域的容量比值
+PretenureSizeThreshold
+无默认值
+直接晋升到老年代的对象大小，设置这个参数后，大于这个参数的对象将直接在老年代分配
+MaxTenuringThreshold
+15
+晋升到老年代的对象年龄，每个对象在坚持过一次Minor GC之后，年龄就加1，当超过这个参数值后，进入老年代。
+UseAdaptiveSizePolicy
+开启
+动态调整Java堆中各个区域的大小及进入老年代的年龄
+HandlePromotionFailure
+JDK1.5以前默认关闭，1.6默认开启
+是否允许分配担保失败，即老年代的剩余空间不足以就会新生代的整个Eden和Survivor区的所有对象都存活的极端情况
+ParalleGCThreads
+少于或等于8个CPU时默认值为CPU的数量，多于8个时比CPU数量小
+并行GC时进行内存回收的线程数
+GCTimeRatio
+99
+GC时间占总时间的比率，默认99，即允许1%的GC时间。仅在使用Parallel Scavenge收集器时有效
+MaxGCPauseMillis
+无默认值
+设置GC的最大停顿时间，仅在使用Parallel Scavenge收集器时有效
+CMSInitiatingOccupancyPraction
+68
+设置CMS收集器在老年代空间被使用多少后触发垃圾收集，仅在CMS收集器中有效
+UseCMSCompactAtFullCollection
+开启
+设置CMS收集器在完成垃圾收集后是否要进行一次内存碎片整理，仅在CMS收集器中有效
+CMSFullGCsBeforeCompation
+无
+设置CMS收集器在进行指定次垃圾收集后再启动一次内存碎片整理，仅在CMS收集器中有效
+ScavengeBeforeFullGC
+开启
+在Full GC发生之前触发一次Minor GC
+UseGCOverheadLimit
+开启
+禁止GC过程无限制地执行，如果过于频繁，就直接发生OutOfMemory异常
+UseTLAB
+Server模式默认开启
+优先在本地线程缓冲区中分配对象，避免分配内在时的锁定过程
+MaxHeapFreeRatio
+70
+当Xmx值比Xms值 大时，堆可以动态收缩和扩展，这个参数控制当堆空闲大于指定比率时自动收缩
+MinHeapFreeRatio
+40
+当Xmx值比Xms值 大时，堆可以动态收缩和扩展，这个参数控制当堆空闲小于指定比率时自动扩展
+MaxPermSize
+大部分情况下默认值是64MB
+永久代的最大值
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+即时编译参数
+参数
+默认值
+说明
+CompileThreshold
+Client模式下默认值1500， Server模式下是1000
+触发方法即时编译的阈值
+OnStackReplacePercentage
+Client模式下默认值933， Server模式下是140
+OSR比率，它是OSR即时编译阈值计算公式的一个参数，用于代替BackEdgeThreshold参数控制回边计数器的实际溢出阈值
+ReservedCodeCacheSize
+大部分情况下默认是32MB
+即时编译器编译的代码缓存的最大值
+
+
+类型加载参数
+
+
+
+UseSplitVerifier
+开启
+使用依赖StackMapTable信息的类型橙果代替数据流分析，以加快字节码检验速度
+FailOverToOldVerifier
+开启
+当类型检验失败时，是否允许回到老的类型推导检验方式进行检验，开启就允许
+RelaxAccessControlCheck
+
+在检验阶段放松对类型访问性的限制。
+
+
+
+多线程相关参数
+
+
+
+UseSpining
+JDK1.5默认关闭，JDK1.6默认开启
+开启自旋锁以避免线程频繁扶起和唤醒
+PreBlockSpin
+10
+使用自旋锁时默认的自旋失败次数
+UseThreadPriorities
+开启
+使用本地线程优先级
+UseBiasedLocking
+开启
+是否使用偏向锁
+UseFastAccessorMethods
+开启
+当频繁反射执行某个方法时，生成字节码来加快反射的执行速度。
+
+
+
+性能参数
+
+
+
+AggressiveOpts
+JDK1.5默认关闭，JDK1.6默认开启
+使用激进的优化特性，这些特性一般是具备下面和负面双重影响的，需要根据具体应用特点分析才能判定是否对性能有好处
+UseLargePages
+开启
+如果可能，使用大内存分页，这项特性需要操作系统的支持
+LargePageSizeInBytes
+默认4MB
+使用殷富大小的内存分页，这项特性需要操作系统的支持
+StringCache
+开启
+是否使用字符串缓存
+
+
+调试参数
+
+
+
+HeapDumpOnOutOfMemoryError
+关闭
+在发生内存溢出异常时是否生成堆转储快照
+OnOutOfMemoryError
+无默认值
+当虚拟机抛出内存溢出异常时，执行指定的命令
+OnError
+无默认值
+当虚拟机抛出ERROR异常时，执行指定的命令
+PrintClassHistogram
+关闭
+使用ctrl - break快捷键输出类统计状态，相当于jmap-histo的功能
+PrintConcurrentLocks
+关闭
+打印J.U.C中锁的状态
+PrintCommondLineFlags
+关闭
+打印启动虚拟机时输入的非稳定参数
+PrintCompilation
+关闭
+打印方法即时编译信息
+PrintGC
+关闭
+打印GC信息
+PrintGCDetails
+关闭
+打印GC的详细信息
+PritnGCTimeStamps
+关闭
+打印GC停顿耗时
+PrintTenuringDistribution
+关闭
+打印GC后新生代各个年龄对象的大小
+TraceClassLoading
+关闭
+打印类加载信息
+TraceClassUnLoading
+关闭
+打印类卸载信息
+PrintInlining
+关闭
+打印的内联信息
+PrintCFGToFile
+关闭
+将CFG图信息输出到文件，只有DEBUG版本虚拟机才支持些参数
+PrintIdealGraphFile
+关闭
+将Ideal图信息输出到文件，只有DEBUG版本虚拟机才支持些参数
+UnlockDiagnosticVMOptions
+关闭
+让虚拟机进入诊断模式，一些参数（如PrintAssembly）需要在诊断模式中才能使用
+PrintAssembly
+关闭
+打印即时编译后的二进制信息
+
+
+
+
+
+
+查看Java线程
+jstack -l Java进行Pid
+会列出当前Java进程中的所有线程信息， 如
+
+"Thread-19" #45 daemon prio=5 os_prio=0 tid=0x00007f2ac9159800 nid=0x36fb runnable [0x00007f2ab46c3000]
+   java.lang.Thread.State: RUNNABLE
+        at java.net.PlainDatagramSocketImpl.receive0(Native Method)
+        - locked <0x00000006f212beb8> (a java.net.PlainDatagramSocketImpl)
+        at java.net.AbstractPlainDatagramSocketImpl.receive(AbstractPlainDatagramSocketImpl.java:143)
+        - locked <0x00000006f212beb8> (a java.net.PlainDatagramSocketImpl)
+        at java.net.DatagramSocket.receive(DatagramSocket.java:812)
+        - locked <0x00000006f2164a48> (a java.net.DatagramPacket)
+        - locked <0x00000006f212bf08> (a java.net.DatagramSocket)
+        at com.zte.gw.manager.mainThread.UdpAlarmServer.run(UdpAlarmServer.java:91)
+
+   Locked ownable synchronizers:
+        - None
+
+"Thread-18" #44 daemon prio=5 os_prio=0 tid=0x00007f2ac9157800 nid=0x36fa in Object.wait() [0x00007f2ab47c4000]
+   java.lang.Thread.State: TIMED_WAITING (on object monitor)
+        at java.lang.Object.wait(Native Method)
+        at com.zte.gw.manager.mainThread.GateTask.run(GateTask.java:38)
+        - locked <0x00000006f2164c50> (a com.zte.gw.manager.mainThread.InLinkTask)
+
+   Locked ownable synchronizers:
+        - None
+
+"Thread-17" #43 daemon prio=5 os_prio=0 tid=0x00007f2ac9156800 nid=0x36f9 in Object.wait() [0x00007f2ab4cc7000]
+   java.lang.Thread.State: TIMED_WAITING (on object monitor)
+        at java.lang.Object.wait(Native Method)
+        at com.zte.gw.manager.mainThread.GateTask.run(GateTask.java:38)
+        - locked <0x00000006f2165028> (a com.zte.gw.manager.mainThread.RealTimeTask)
+
+   Locked ownable synchronizers:
+        - None
+
+"Thread-16" #42 daemon prio=5 os_prio=0 tid=0x00007f2ac8de3800 nid=0x36f8 in Object.wait() [0x00007f2ab4dc8000]
+   java.lang.Thread.State: TIMED_WAITING (on object monitor)
+        at java.lang.Object.wait(Native Method)
+        at com.zte.gw.manager.mainThread.GateTask.run(GateTask.java:38)
+        - locked <0x00000006f2165318> (a com.zte.gw.manager.mainThread.SynOutLinkTask)
+
+   Locked ownable synchronizers:
+        - None
+
+"Thread-15" #41 daemon prio=5 os_prio=0 tid=0x00007f2ac8de2800 nid=0x36f7 in Object.wait() [0x00007f2ab4ec9000]
+   java.lang.Thread.State: TIMED_WAITING (on object monitor)
+        at java.lang.Object.wait(Native Method)
+        at com.zte.gw.manager.mainThread.GateTask.run(GateTask.java:38)
+        - locked <0x00000006f21656f0> (a com.zte.gw.manager.mainThread.SignalTask)
+
+   Locked ownable synchronizers:
+        - None
+
+"Thread-14" #40 daemon prio=5 os_prio=0 tid=0x0000000000b7d800 nid=0x36f6 in Object.wait() [0x00007f2ab4ac5000]
+   java.lang.Thread.State: TIMED_WAITING (on object monitor)
+        at java.lang.Object.wait(Native Method)
+        at com.zte.gw.manager.mainThread.GateTask.run(GateTask.java:38)
+        - locked <0x00000006f2165a28> (a com.zte.gw.manager.mainThread.GWCarrierThread)
+
+   Locked ownable synchronizers:
+        - None
+
+"Thread-13" #39 daemon prio=5 os_prio=0 tid=0x00000000007b7800 nid=0x36f5 runnable [0x00007f2ab4bc6000]
+   java.lang.Thread.State: RUNNABLE
+        at java.net.PlainSocketImpl.socketAccept(Native Method)
+        at java.net.AbstractPlainSocketImpl.accept(AbstractPlainSocketImpl.java:409)
+        at java.net.ServerSocket.implAccept(ServerSocket.java:545)
+        at java.net.ServerSocket.accept(ServerSocket.java:513)
+        at com.zte.gw.manager.mainThread.GWServer.run(GWServer.java:83)
+
+   Locked ownable synchronizers:
+        - None
+
+
+
+
+
+
+
+
+3、JVM 创建线程数目
+问题，应用部署在Tomcat里面，当访问量大时，后台出现日志：can't create native thread.
+分析：Tomcat对于每一个连接，都会创建一个新的线程，当请求多时，创建不了线程。而线程是在JVM的非堆内存里。而JVM的内存受系统物理内存、操作系统位数（32位的最大寻址内存为4G）、JVM的位数（32位的最大可分配4G）以及系统运行时基本的内存影响。
+理论上系统可创建线程数为（（进程最大寻址空间-JVM最大堆内存（JVM配置的最大堆内存+最大持久代内存）-JVM的本地内存（保留的操作系统内存，如Native heap、JNI之类的，一般100多M））/每个线程线程栈的大小（xss控制）
+
+线程数量 = （最大地址空间（MaxProcessMemory） - JVM堆内存 - ReservedOsMemory） / ThjreadStackSize（-Xss128k ）
+此外，最大线程数还可能与操作系统内核有一定关系
+线程数量还与操作系统的一些内核配置有很大的关系。例如Linux下：
+/proc/sys/kernel/threads-max
+/proc/sys/kernel/pid_max
+/proc/sys/vm/max_map_count
