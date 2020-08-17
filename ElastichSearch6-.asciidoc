@@ -1,0 +1,278 @@
+批量操作_bluk时，如果其中有些操作失败了，仍然会继续执行后面的操作，所有操作完成后，会以操作的顺序操作一个操作结果列表
+
+从文件导入数据到Es
+ curl -H 'Content-Type: application/json' -XPOST '10.116.41.71:9201/bank/_doc/_bulk?pretty&refresh' --data-binary '@accout.json'
+10.116.41.71:9201为集群中任意一个节点  accout.json为文件名，目录为当前目录
+执行完后就可以用_cat API查询导入的bank索引信息
+curl -XGET '10.116.41.71:9201/_cat/indices/bank?v' 结果如下
+health status index uuid                   pri rep docs.count docs.deleted store.size pri.store.size
+green  open   bank  Oyjj3MlgRp-9exQYf3d5TA   5   1       1000            0    964.7kb        482.2kb
+默认的是5个分片，每个分片一个副本，
+
+1、查询时指定返回的列名，使用“_source”限制返回的字段
+GET /bank/_search?&sort=account_number:asc&pretty&size=5
+{
+  "_source": ["account_number","age"],  只返回account_number与age字段
+  "from": 5
+}
+
+2、按年龄段分组再按性别分组最后计算平均值
+GEt bank/_search
+{
+  "size":0,
+  "aggs":{
+    "age_range": {
+      "range": {
+        "field": "age",
+        "ranges": [{ "from": 20,  "to": 30  }, {"from": 30, "to": 40 },{"from": 40, "to": 50 }]
+      },
+      "aggs": {
+        "gentder_aggs": {
+          "terms": {
+            "field": "gender.keyword"
+          },
+          "aggs": {
+          "avg_blance": {
+            "avg":{
+              "field": "balance"
+            }
+          }
+        }
+        }        
+      }
+    }
+  }
+}
+
+
+X-pack在ElastichSearch中会自动创建一系列索引。默认情况下，ElastichSearch会充许创建索引而不需要其他的附加步骤，如果禁用默认创建索引，他必须为X-pack在elastichSearc.yml中配置 action.auto_create_index: .monitoring*,.watches,.triggered_watches,.watcher-history*,.ml*
+
+
+
+以守护进行运行
+To run Elasticsearch as a daemon, specify -d on the command line, and record the process ID in a file using the -p option:
+./bin/elasticsearch -d -p pid
+Log messages can be found in the $ES_HOME/logs/ directory.
+To shut down Elasticsearch, kill the process ID recorded in the pid file:
+kill `cat pid`
+
+调整日志
+1、通过命令行，在启动的时候，-E <name of logging hierarchy>=<level>   例如：-E logger.org.elasticsearch.transport=trace
+2、elasticsearch.yml:     <name of logging hierarchy>: <level> (e.g.,logger.org.elasticsearch.transport: trace)
+3、通过动态调整
+PUT /_cluster/settings
+{
+{
+ 
+  "transient": {
+ 
+    "logger.org.elasticsearch.transport": "trace"
+ 
+  }
+}
+}
+
+4、在log4j2.properties:中配置
+logger.transport.name = org.elasticsearch.transport
+l
+logger.transport.level = trace
+
+EllasticSearch 重要设置
+日志目录与数据目录若使用默认值 ，那么会在EllasticSearch的目录下，升级时容易被误删，因此一般应该放在外面，在elasticsearch.yml中配置
+path.data与path.log
+node.name节点名，默认随机产生，可以指定主机名node.name: ${HOSTNAME}
+cluster.name集群名：默认是elasticsearch，因此要注意
+需要修改系统最大打开文件数
+/etc/security/limits.conf 添加
+elasticsearch   -  nofile 65536
+禁用Swap
+
+大多数操作系统试图使用尽可能多的内存进行文件系统缓存，并急切地交换出未使用的应用程序内存。这可能导致JVM堆或其可执行页的部分被交换到磁盘。
+交换对性能非常不利，对于节点稳定性而言，应该不惜一切代价避免。它可能导致垃圾收集持续几分钟而不是毫秒，并且可能导致节点响应缓慢，甚至与集群断开连接。在弹性分布式系统中，让操作系统杀死节点更有效。最好禁用Swap内存，若不能禁用，就最好将其值设置越小越好。
+若整个机器只运行ElastichSearch，那么可以完全禁用，通过命令sudo swapoff -a将临时禁用，若永久禁用，则注释文件/etc/fstal里面所有包含swap的项，Window系统
+System Properties → Advanced → Performance → Advanced → Virtual memory
+另一种是确保Linux上sysctl  配置项vm.swappiness的值设置为1，这将降低系统内核交换的趋并且正常情况下不会进行Swap，但在紧急情况下仍然会允许整个系统进行Swap。
+还有一种是启用内存锁定，在elasticsearch.yml 中配置bootstrap.memory_lock: true，这将会阻止ElastichSearch的内存被Swap。注意：mlockall可能会导致当JVM或Shell Session试图分配超过可能内存时退出。当禁用了启用了内存锁定后，通过GET _nodes?filter_path=**.mlockall可查看是否成功，若为false则表示锁定失败，这很有可能是运行ElastichSearch的用户没有锁定内存的权限,还有一种就是临时目录被mount到没有执行选项的目录上。
+
+文件描述 要设置到到大于65536   /etc/security/limits.conf 可通过以下命令查看
+GET _nodes/stats/process?filter_path=**.max_file_descriptors
+
+虚拟内存
+elasticsearch使用一个专门的mmapfs目录存放索引，操作系统默认的mmap（一种内存映射文件的方法） counts可能会有点小，这将会导致内存异常，在Linux下通过命令
+sysctl -w vm.max_map_count=262144来设置，也可以直接更改/etc/sysctl.conf文件来设置
+
+线程数
+ElasticSearch使用线程池来应对不同的操作。需要确保ElasticSearch在需要的时候能够创建的线程数达到4096以上，同时也可能需要修改Root用户的最大线程数。
+通过Root用户 执行命令 或者修改 /etc/security/limits.conf
+
+DNS缓存设置
+在JVM安全策略里面配置networkaddress.cache.ttl=超时时间，当超过这个时间后，没有响应的主机将会被记录，JVM默认将缓存主机名解析时间为10秒，可通过 networkaddress.cache.negative.ttl=超时时间 更改默认
+
+
+单节点发现
+一些用户需要将传输绑定到外部接口，以测试传输客户机的使用情况。对于这种情况，提供单节点发现（通过将discovery.type设置为single-node）；在这种情况下，节点将选择自己为主节点，而不会与其他任何节点加入集群。
+
+强制启动检查
+在开发环境一些配置错误可能不影响使用，但在生产环境就会导致不能启动，
+es.enforce.bootstrap.checks: true 或者启动时-Des.enforce.bootstrap.checks=true这样就强制检查。
+
+文件描述符检查、内存锁定检查、最大线程数检查（可能也需要修改Root用户的可以创建的最大线程数）、
+
+堆大小检查
+如果JVM的初始大小和最大堆大小不相等，那么当JVM堆在系统使用期间调整大小时，它可能容易暂停。为了避免这些调整大小的暂停，最好使用初始堆大小的最大最值设置成相等。此外，如果启用了内存锁定bootstrap.memory_lock: true，JVM将在启动时锁定堆的初始大小。如果初始堆大小不等于最大堆大小，则在调整大小之后，所有JVM堆都不会锁定在内存中。
+
+文件大小检查：ElastichSearch中的文件可能会以GB为单位，因此需要将ElastichSearch写文件的大小设置为unlimited ， 可能也需要修改Root用户
+
+最大虚拟内存检查（只对Linux有效）：ElastichSearch需要使用无限的地址空间，这部分空间是在JVM虚拟机堆外的，用来存储某些索引数据，可通过修改/etc/security/limits.conf文件里面将ElastichSearch程序的虚拟内存设置为unlimited，这可能需要同时修改Root用户
+
+最大MMap数量
+ElastichSearch要求有创建许多MMap(Memory-mapped area)的能力， 最大内存映射区域数量（Kernels要求进程）要求至少262144个，可通过
+sysctl 设置vm.max_map_count
+
+客户端JVM检查：确保ElastichSearch运行在Server模式的JVM中而不是运行在Client模式中
+
+垃圾回收器检查：串行垃圾回收对单CPU或JAVA堆很小的情况下有用，但对ElastichSearch却是灾难，确保JVM使用的垃圾回收器不是串行的（-XX:+UseSeialGC），ElastichSearch推荐的是CMS垃圾回收
+
+系统调用过滤器检查：ElastichSearch根据操作系统的不同会安装各种系统调用过滤器，这些系统调用过滤器用来阻止冒充系统安全机制对ElastichSearch的攻击。系统调用检查就是确保系统调用过滤器是否启用，ElastichSearch相关的系统调用过滤器是否被安装了，要通过系统调用过滤器检查，您必须在系统上修复阻止系统调用过滤器安装（检查日志）的任何配置错误，或者在自冒风险通过将bootstrap.system_call_filter设置为false禁用系统调用过滤器，
+
+OnError and OnOutOfMemoryError checks
+当JVM出现OnError 或者 OnOutOfMemoryError异常时，OnError 和 OnOutOfMemoryError选项可以执行一些激进的命令，而ElastichSearch的系统调用与之不相容。当JVM中使用了OnError and OnOutOfMemoryError或者ElastichSearch启用了系统调用过滤器OnError 和 OnOutOfMemoryError检查（强制的）会阻止ElastichSearch启动。因此升到JVM到8U92并且使用 ExitOnOutOfMemoryError。
+
+访问权限检查：权限检查确保启动期间使用的安全策略不是授予java.security.AllPermission到Elasticsearch。若授予了java.security.AllPermission的所有权限运行等同于禁用安全管理器。
+
+以守护进程启动:-d表示以守护进程启动，-p pid表示将Pid要写到日志里面
+如./bin/elasticsearch -d -p pid
+
+
+Running Elasticsearch with SysV initedit
+Use the update-rc.d command to configure Elasticsearch to start automatically when the system boots up:
+sudo update-rc.d elasticsearch defaults 95 10
+Elasticsearch can be started and stopped using the service command:
+sudo -i service elasticsearch start
+s
+sudo -i service elasticsearch stop
+If Elasticsearch fails to start for any reason, it will print the reason for failure to STDOUT. Log files can be found in /var/log/elasticsearch/.
+Running Elasticsearch with systemdedit
+To configure Elasticsearch to start automatically when the system boots up, run the following commands:
+sudo /bin/systemctl daemon-reload
+s
+sudo /bin/systemctl enable elasticsearch.service
+Elasticsearch can be started and stopped as follows:
+sudo systemctl start elasticsearch.service
+s
+sudo systemctl stop elasticsearch.service
+These commands provide no feedback as to whether Elasticsearch was started successfully or not. Instead, this information will be written in the log files located in /var/log/elasticsearch/.
+By default the Elasticsearch service doesn’t log information in the systemd journal. To enable journalctl logging, the --quiet option must be removed from the ExecStart command line in the elasticsearch.service file.
+When systemd logging is enabled, the logging information are available using the journalctlcommands:
+To tail the journal:
+sudo journalctl -f
+To list journal entries for the elasticsearch service:
+sudo journalctl --unit elasticsearch
+To list journal entries for the elasticsearch service starting from a given time:
+sudo journalctl --unit elasticsearch --since  "2016-10-30 18:17:16"
+Check man journalctl or https://www.freedesktop.org/software/systemd/man/journalctl.html for more command line options.
+
+停止：正常的停止ElastichSearch节点时，ElastichSearch才有机会清理关闭数据，比如：从集群中退出、将操作日志同步到磁盘等，因此要确保ElastichSearch正常的停止
+kill -SIGTERM pid.但若是 这些错误（错误原因与错误码）发生，则不能正常退出
+JVM internal error
+128
+Out of memory error
+127
+Stack overflow error
+126
+Unknown virtual machine error
+125
+Serious I/O error
+124
+Unknown fatal error
+1
+
+
+
+
+
+监控
+默认情况下X-Pack的监控功能是启用的，但数据收集功能是禁用的。
+xpack.monitoring.enabled： true
+xpack.monitoring.collection.enabled: true 每个节点都需要添加
+如果想监控指定的索引
+xpack.monitoring.collection.indices: +test*,-test3, index1  表示监控以test开头所所有索引与 index1索引，但不包括test3
+
+索引模版
+索引模板用于配置存储从集群收集的监控数据的索引，可通过GET /_template/.monitoring-* 查看监控索引模版。
+如果自定义索引模版需要将order设置为1，这将确保定义的模版被用于默认的模版（order为0）后，如：
+PUT /_template/custom_monitoring
+{
+{
+ 
+    "index_patterns": ".monitoring-*",
+ 
+    "order": 1,
+ 
+    "settings": {
+ 
+        "number_of_shards": 5,
+ 
+        "number_of_replicas": 2
+ 
+    }
+}
+}
+注意：只设置主分片与备份分片，如果覆盖了其他的设置，可能导致监控仪表不正常
+
+Els的索引是可以动态创建的，可以通过配置在每个节点的配置文件中配置action.auto_create_index： false禁用自动创建，index.mapper.dynamic：false可以禁用自动创建映射（type）（每个索引设置）。同时action.auto_create_index还可以用用通配符来设置可自动创建或者禁用什么名字的索引，如
+action.auto_create_index： +aaa*,-bbb*,+ccc*表示可以自动创建以aaa或ccc开头的索引，不允许自动创建以bbb开头的索引
+
+
+在操作数据时，默认主分片超时时间为1分钟，可通过在Url中添加timeout参数进行设置，如
+PUT twitter/_doc/1?timeout=5m
+{
+    "user" : "kimchy",
+    "post_date" : "2009-11-15T14:12:12",
+    "message" : "trying out Elasticsearch"
+}
+
+通常GET API查询数据是实时的，不受刷新速率的影响（即使数据被更改了，但对搜索还不可见时）GET会触发一次刷新就会让文档变得可见，但这也会使其他文档在上次刷新可见之后发生更改。为了禁用时间搜索，可将realtime 设置成false
+
+查询时在Url中添加_source=false那么，返回的结果中将不会包括_source相关信息，_source_include与_source_exclude分别用来指定返回的文档中包括或者排除指定的字段属性，如GET twitter/_doc/0?_source_include=*.id&_source_exclude=entities，还可以这样GET twitter/_doc/0?_source=*.id,retweeted表示所有以.id结束的字段和retweeted字段会被包括在返回的文档中，指定返回或者排除字段时多个字段用逗号分隔
+
+GET操作可以通过设置参数stored_fields来指定返回Stored 字段，如果指定的Stored，那么返回的文档中就会忽略掉该字段，例如有如下映射
+PUT twitter
+{
+   "mappings": {
+      "_doc": {
+         "properties": {
+            "counter": {
+               "type": "integer",
+               "store": false
+            },
+            "tags": {
+               "type": "keyword",
+               "store": true
+            }
+         }
+      }
+   }
+}
+PUT twitter/_doc/1
+{
+    "counter" : 1,
+    "tags" : ["red"]
+}
+然后通过GET指定GET twitter/_doc/1?stored_fields=tags,counter，但返回的结果中却没有counter字段
+{
+   "_index": "twitter",
+   "_type": "_doc",
+   "_id": "1",
+   "_version": 1,
+   "found": true,
+   "fields": {
+      "tags": [
+         "red"
+      ]
+   }
+}
+只有叶子节点的字段才能通过指定stored_fields返回，如果是对象类型的字段则不行
+
+preference 参数控制分片执行GeT操作，默认情况下是在各个分片间随机选择执行
+refresh参数如果为true那么会获在查询时先刷新数据
