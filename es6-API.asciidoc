@@ -1,0 +1,692 @@
+DELETE twitter/_delete_by_query 可根据查询结果进行删除
+
+PUT test/_doc/1
+{
+    "counter" : 1,
+    "tags" : ["red"]
+}
+
+更新
+POST test/_doc/1/_update
+
+{
+    "script" : {
+        "source": "ctx._source.counter += params.count",
+        "lang": "painless",
+        "params" : {
+            "count" : 4
+        }
+    }
+}
+POST test/_doc/1/_update
+
+{
+    "script" : {
+        "source": "ctx._source.tags.add(params.tag)",  如果tags字段中存在blue，也会添加
+        "lang": "painless",
+        "params" : {
+            "tag" : "blue"
+        }
+    }
+}
+
+删除里面的一个元素
+POST test/_doc/1/_update
+
+{
+    "script" : {
+        "source": "if (ctx._source.tags.contains(params.tag)) { ctx._source.tags.remove(ctx._source.tags.indexOf(params.tag)) }", 若tags中存在多个blue，那么只会删除一个
+        "lang": "painless",
+        "params" : {
+            "tag" : "blue"
+        }
+    }
+}
+
+向文档中添加一个新的字段
+POST test/_doc/1/_update
+
+{
+    "script" : "ctx._source.new_field = 'value_of_new_field'" 字段名为new_field，其值为value_of_new_field，注意值加了单引号的
+}
+也可以这样写，用doc， 这样表示如果文档中无new_field字段就添加，如果有，则将值设置为value_of_new_field，如果文档中有字段且字段的值与修改的一样，则不会进行修改，而且Version也不会改变，返回的结果中会有一个 "result": "noop",若在请求中加上 "detect_noop": false，则会修改文档（  "result": "updated",，并且Version也会增长
+POST test/_doc/1/_update
+
+{
+    "doc" : {
+        "new_field" : "value_of_new_field"
+    }
+}
+
+
+从文档中移除一个字段
+POST test/_doc/1/_update
+
+{
+    "script" : "ctx._source.remove('new_field')"
+}
+
+可通过脚本改变执行操作的类型
+POST test/_doc/1/_update
+
+{
+    "script" : {
+        "source": "if (ctx._source.tags.contains(params.tag)) { ctx.op = 'delete' } else { ctx.op = 'none' }",
+        "params" : {
+            "tag" : "green"
+        }
+    }
+}
+如果Id为1的文档中的tags字段中包含参数tag对应的值green，那么就对文档1执行删除操作，否则不做
+
+如果文档不存在，则upsert元素会插入一个文档，如果文档存在，则会执行script的内容
+POST test/_doc/1/_update
+
+{
+    "script" : {
+        "source": "ctx._source.counter += params.count",
+        "lang": "painless",
+        "params" : {
+            "count" : 4
+        }
+    },
+    "upsert" : {
+        "counter" : 1
+    }
+}
+
+
+根据查询修改_update_by_query：当开始和索引时会使用内部版本控制来获取快照，如果文档在获取快照的时间和处理索引请求的时间之间发生更改，则会产生版本冲突。当版本匹配文档时，更新版本号并递增，若不匹配，那么就会中止（不会回滚）返回的结果中就会有失败的文档，若想在冲突时仍然继续执行下去，则可以在URL中添加conflicts=proceed，或者在请求体中添加"conflicts": "proceed"。
+POST twitter/_update_by_query
+｛
+｝
+
+添加新属性
+PUT test
+{
+{
+ 
+  "mappings": {
+ 
+    "_doc": {
+ 
+      "dynamic": false,    表示新添加的属性不被索引，只是被存储在_source中
+      "properties": {
+ 
+        "text": {"type": "text"}
+ 
+      }
+ 
+    }
+ 
+  }
+}
+}
+
+
+
+添加一条数据
+POST test/_doc?refresh
+
+{
+ 
+  "text": "words words",
+ 
+  "flag": "foo"
+}
+}
+执行如下查询，并不会找到刚才添加的数据
+POST test/_search?filter_path=hits.total
+{
+  "query": {
+    "match": {
+      "flag": "foo"
+    }
+  }
+}
+
+为了添加一个新的字段，必须重新索引所有文档
+PUT test/_mapping/_doc 
+{
+{
+ 
+  "properties": {
+ 
+    "text": {"type": "text"},
+ 
+    "flag": {"type": "text", "analyzer": "keyword"}
+ 
+  }
+}
+}
+然后再POST test/_update_by_query?refresh&conflicts=proceed，然后再查询，就可以找到刚才添加的数据
+
+
+多文档获取：返回的结果文档集合中的顺序与请求中指定的顺序一致，若中间有些文档不存在，则会用相应的失败信息占据对应的位置，以下几种写法是一样的
+GET /_mget
+       URL中未指定索引
+{
+    "docs" : [
+        {      "_index" : "test",           "_type" : "_doc",           "_id" : "1"        },
+        {      "_index" : "test",           "_type" : "_doc",           "_id" : "2"        }
+    ]
+}
+
+GET /test/_mget
+      URL中只指定索引，不指定类型
+{
+    "docs" : [    {     "_type" : "_doc",          "_id" : "1"     },
+                     {     "_type" : "_doc",            "_id" : "2"    }
+   	 ]
+}
+
+GET /test/_doc/_mget
+     URL中只指定索引，指定类型
+{
+    "docs" : [     {     "_id" : "1"     },
+                      {        "_id" : "2"     }
+      ]
+}
+GET /test/_doc/_mget
+    URL中只指定索引，指定类型
+{
+    "ids" : ["1", "2"]
+}
+
+多文档获取也可以过滤返回的字段，与普通GET的操作是一致的，可用_source、_source_include 、 _source_exclude等，比如
+GET /_mget
+
+{
+    "docs" : [
+        {            "_index" : "test",            "_type" : "_doc",            "_id" : "1",            "_source" : false        },
+        {            "_index" : "test",            "_type" : "_doc",            "_id" : "2",            "_source" : ["field3", "field4"]        },
+        {            "_index" : "test",            "_type" : "_doc",            "_id" : "3",            "_source" : {                "include": ["user"],                "exclude": ["user.location"]            }
+        }
+    ]
+}
+
+GET /test/_doc/_mget?stored_fields=field1,field2
+
+{
+    "docs" : [
+        {
+            "_id" : "1"  只返回field1,field2
+
+        },
+        {
+            "_id" : "2",
+            "stored_fields" : ["field3", "field4"]    只返回field3", "field4
+        }
+    ]
+}
+
+多文档获取指定路由
+GET /_mget?routing=key1
+
+{
+    "docs" : [
+        {
+            "_index" : "test",
+            "_type" : "_doc",
+            "_id" : "1",
+            "routing" : "key2"  将会从key2对应的路由分片上获取文档
+        },
+        {
+            "_index" : "test",
+            "_type" : "_doc",
+            "_id" : "2"        将会从key1对应的路由分片上获取文档
+        }
+    ]
+}
+
+查询参数
+timeout：指定搜索最大时间，如果超过这这个时间，那么返回已经查询到的数据，同时会取消查询，默认无超时。
+from：相当于SQL里面的分页，路过多少个文档
+size：指定返回文档的数量
+search_type：dfs_query_then_fetch 或者 query_then_fetch，默认为query_then_fetch,查询分两阶段：先将查询请求从协调节点分发到所有相关的分片，每个分片产生自己的排序列表，然后把这个列表返回，协调节点再将所有的结果进行排序汇总。即如果有10个分片，只查询10条数据，那么这10个分片都会各自返回10条数据，最后协调节点上有10*10条数据，汇总后，返回最相关的10条数据给客户端。如果顺序不重要的话，查询后按_doc排序。dfs_query_then_fetch与query_then_fetch差不多，只是在最初的分发阶段有点一样（用于计算分布式项频率，以便更精确地进行评分）
+request_cache：是否存储查询结果（只有查询里面size=0的才会缓存，如果查询返回了具体文档，那么即使指定request_cache=true也不会缓存结果），结果是缓存在每个每片中的，如果分片中的文档改变，那么该缓存会立即失效，同时如果查询返回的Json中的字段顺序变化，那么就会不用原来的缓存了（是以整个JSON对象为Key）那么也如果缓存已满，则将删除最近最少使用的缓存.
+
+allow_partial_search_results：默认为true，表示在查询时如果部分失败，会得到部分结果，如果设置为false了，那么会返回总体失败。可通过集群API进行设置设置search.default_allow_partial_results
+
+terminate_after：指定每个分片搜索文档数，如果分片搜索的文件达到了这个数量，就会中止，返回的消息体中有terminated_early ：true，表示达到了数量中止。
+
+batched_reduce_size：在协调节点上应该同时减少的分片结果的数量。如果请求中的分片的潜在数量可能很大，则此值应该用作保护机制，以减少每个搜索请求的内存开销。
+上面的search_type, request_cache and the allow_partial_search_results只能通过URL传递
+
+terminate_after 总是在post_filter之后应用，并在分片上收集到足够的命中文档后停止查询和聚合执行。尽管聚合的文档计数可能不反映响应中的hits.total，因为聚合是在post_filter之前应用的。
+
+如果我们只想知道是否存在匹配特定查询的文档，可以将size设置为0，以指示对搜索结果不感兴趣。我们还可以将terminate_after设置为1，以指示只要找到第一个匹配的文档（每个分片），就可以终止查询执行。返回的结果中hits.total ，要么是0（没有匹配的文档），那么是一个大于1的数据，如果terminated_early为true，表示还有文档没有统计，如果为false表示hits.total就是整个匹配的文档数
+
+Sort               "sort" : [{"price" : {"order" : "asc", "mode" : "avg"}}]
+oder属性：两种值desc与asc排序时若排序字段为_sroce则表示以相关度来排序，若为_doc则表示根据索引顺序（id么？）
+排序模式 mode属性：排序支持对字段值为数据或者多值的字段进行排序，排序模式有：最大max、最小min、求和sum后排序、平均值avg排序、中位数median排序（求和、平均值、中位数要求字段的值必须是数字）
+内嵌对象的排序，有如下几个参数可以指定
+path：当对内嵌对象字段排序时，必须指定
+filter：过滤条件，与查询一样
+max_children：当一个文档下有多个内嵌对象时，选择排序子对象的个数，默认无限制
+nested：与外层内嵌一样，只不对是对内嵌对象的子对象，例如下面的代码，parent与child字段都 是内嵌对象，因此path属性必须指定
+POST /_search
+{
+   "query": {
+      "nested": {
+         "path": "parent",
+         "query": {
+            "bool": {
+                "must": {"range": {"parent.age": {"gte": 21}}},
+                "filter": {
+                    "nested": {
+                        "path": "parent.child",
+                        "query": {"match": {"parent.child.name": "matt"}}
+                    }
+                }
+            }
+         }
+      }
+   },
+   "sort" : [
+      {
+         "parent.child.age" : {
+            "mode" :  "min",
+            "order" : "asc",
+            "nested": {
+               "path": "parent",
+               "filter": {
+                  "range": {"parent.age": {"gte": 21}}
+               },
+               "nested": {
+                  "path": "parent.child",
+                  "filter": {
+                     "match": {"parent.child.name": "matt"}
+                  }
+               }
+            }
+         }
+      }
+   ]
+}
+
+缺少值Missing Values
+missing参数用于指定当排序字段在文档中不存在时，该文档应该如何处理，默认为_last, 还有_first，以及自定义的值（用于罉缺失属性时的默认值）
+GET /_search
+{
+    "sort" : [
+        { "price" : {"missing" : "_last"} }
+    ],
+    "query" : {
+        "term" : { "product" : "chocolate" }
+    }
+}
+Ignoring Unmapped Fields
+By default, the search request will fail if there is no mapping associated with a field. The unmapped_type option allows you to ignore fields that have no mapping and not sort by them. The value of this parameter is used to determine what sort values to emit. Here is an example of how it can be used
+GET /_search
+{
+    "sort" : [
+        { "price" : {"unmapped_type" : "long"} }
+    ],
+    "query" : {
+        "term" : { "product" : "chocolate" }
+    }
+}
+
+If any of the indices that are queried doesn’t have a mapping for price then Elasticsearch will handle it as if there was a mapping of type long, with all documents in this index having no value for this field.
+
+地理坐标排序
+1、经纬度为属性时
+GET /_search
+{
+    "sort" : [
+        {
+            "_geo_distance" : {
+                "pin.location" : {
+                    "lat" : 40,
+                    "lon" : -70
+                },
+                "order" : "asc",
+                "unit" : "km"
+            }
+        }
+    ],
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+
+
+2、经纬度为字符串时
+GET /_search
+{
+    "sort" : [
+        {
+            "_geo_distance" : {
+                "pin.location" : "40,-70",
+                "order" : "asc",
+                "unit" : "km"
+            }
+        }
+    ],
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+3、经纬度为Geohash类型时
+GET /_search
+{
+    "sort" : [
+        {
+            "_geo_distance" : {
+                "pin.location" : "drm3btev3e86",
+                "order" : "asc",
+                "unit" : "km"
+            }
+        }
+    ],
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+4、经纬度为数组时[lon, lat],
+GET /_search
+{
+    "sort" : [
+        {
+            "_geo_distance" : {
+                "pin.location" : [-70, 40],
+                "order" : "asc",
+                "unit" : "km"
+            }
+        }
+    ],
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+
+5、多个参考点时[lon, lat],
+GET /_search
+{
+    "sort" : [
+        {
+            "_geo_distance" : {
+                "pin.location" : [[-70, 40], [-71, 42]],
+                "order" : "asc",
+                "unit" : "km"
+            }
+        }
+    ],
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+脚本排序
+GET /_search
+{
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    },
+    "sort" : {
+        "_script" : {
+            "type" : "number",
+            "script" : {
+                "lang": "painless",
+                "source": "doc['field_name'].value * params.factor",
+                "params" : {
+                    "factor" : 1.1
+                }
+            },
+            "order" : "asc"
+        }
+    }
+}
+
+
+当在字段上排序时，分数没有被计算，当参数track_scores设置为true，就会计算分数？
+GET /_search
+{
+    "track_scores": true,
+    "sort" : [
+        { "post_date" : {"order" : "desc"} },
+        { "name" : "desc" },
+        { "age" : "desc" }
+    ],
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+当排序时，相关的字段被会加载到内存中，也就是每个分片必须要有足够的内存存储字些内容，对于基于字符串类型的字段，字段不应该被analyzed / tokenized，对于数字型 的字段，字段越短越好like short, integer and float).
+
+stored_fields：s参数是关于显式标记为存储在映射中的字段的，默认情况下该字段是关闭的，通常不推荐使用，要想返回指定的字段，使用_source指定更好，
+GET bank/_search
+{
+"size":1,    
+"stored_fields" : ["balance","state"]  指定返回bank索引中的一个文档中的balance与state字段，但如果这两个字段在索引创建时没有指定为stored_fields，那么返回的结果中没有这两个字段
+
+｝
+   不如用_source
+GET /bank/_doc/_search
+{
+  "size":1,
+  "_source":["balance","state"]
+}
+
+
+Script Fields
+允许通过脚本计算返回不存在的字段，可通过doc或_source访问文档中的字段
+
+GET /bank/_doc/_search
+{
+  "size":1,
+  "script_fields":{
+  "doubleblance":{
+    "script":{
+      "source":"doc['balance'].value * params.pname",  基于doc访问字段
+      "params": {
+        "pname":2
+        }
+      }
+    },
+    "newblance":{
+      "script":{
+        "source":"params['_source']['balance'] + 22"   基于_source访问字段
+      }
+    }
+  }
+}  
+  
+
+理解doc['field']值与params['_source']['field']之间的差别是很重要的。第一种方法，使用doc关键字，将导致该字段的项被加载到内存（缓存），这将导致更快的执行，但更多的内存消耗。而且，doc[]符号只允许简单值字段（您不能从其中返回json对象），并且只对未分析的或基于单个项的字段有意义。但是，如果可能的话，使用doc仍然是从文档访问值的推荐方法，因为每次使用_source时都必须加载和解析。使用['_source']是非常缓慢的
+
+scroll API
+Scroll有点像数据库里面的游标，一次查询出所有满足条件的文档，然后保留这一刻的快照，等遍历到对应的文档时，即使该文档已经改变或者不存在，但仍然会查询时的快照（索引时会存在小段合并成大段的情况，但若Scroll查询后会阻止该小段被合并删除，直到Scroll过期后该小段才会被合并）
+
+POST 或者 GET /twitter/_search?scroll=1m 都可以，1m表示Scroll保留一分钟，过期后会自动删除，返回的结果中包括了一个“_scroll_id”字段，下次遍历时需要指定scroll_id。每次返回的_scroll_id可能会不同，也可能会相同，便下次查询时，必须用上次返回的_scroll_id。
+POST  /_search/scroll 
+{
+    "scroll" : "1m", 
+    "scroll_id" : "DXF1ZXJ5QW5kRmV0Y2gBAAAAAAAAAD4WYm9laVYtZndUQlNsdDcwakFMNjU1QQ==" 
+}
+删除scroll_id 就删除了对应的快照
+DELETE /_search/scroll
+{
+    "scroll_id" : [
+      "DXF1ZXJ5QW5kRmV0Y2gBAAAAAAAAAD4WYm9laVYtZndUQlNsdDcwakFMNjU1QQ==",
+      "DnF1ZXJ5VGhlbkZldGNoBQAAAAAAAAABFmtSWWRRWUJrU2o2ZExpSGJCVmQxYUEAAAAAAAAAAxZrUllkUVlCa1NqNmRMaUhiQlZkMWFBAAAAAAAAAAIWa1JZZFFZQmtTajZkTGlIYkJWZDFhQQAAAAAAAAAFFmtSWWRRWUJrU2o2ZExpSGJCVmQxYUEAAAAAAAAABBZrUllkUVlCa1NqNmRMaUhiQlZkMWFB"
+    ]
+}
+
+DELETE /_search/scroll/_all 删除所有的
+
+
+explain:解释每个文档评分如何计算 explain写在消息体或Url中
+GET bank/_doc/_search
+{
+  "explain":true,
+  "query":{
+    "match": {
+      "state":"PA"
+    }
+  }
+}
+version:会返回命中文档的Verison   version写在消息体或Url中
+GET bank/_doc/_search
+{
+  "version":true,
+  "query":{
+    "match": {
+      "state":"PA"
+    }
+  }
+}
+
+Index Boost：允许在搜索多个索引时为每个索引配置不同的提升级别。当来自一个索引的命中比来自另一个索引的命中更重要时，这是非常方便的。
+GET /_search
+{
+    "indices_boost" : [
+        { "alias1" : 1.4 },
+        { "index*" : 1.3 }
+    ]
+}
+min_score：排除_score小于min_score中指定的最小值的文档
+GET /_search
+{
+    "min_score": 0.5,
+    "query" : {
+        "term" : { "user" : "kimchy" }
+    }
+}
+
+search_after
+结果分页可以通过使用“from”和“size”来完成，但是当达到深度分页时，成本变得非常高。默认为10000的index.max_result_window是一个安全措施，搜索请求占用的堆内存和时间与+size成比例。推荐使用Scroll api进行有效的深度滚动，但是滚动上下文成本很高，因此不建议将其用于实时用户请求。search_after参数通过提供一个活生生的光标来规避这个问题。其思想是使用前一页的结果来帮助检索下一页(排序时应当使用文档唯一标识的值做为排序标识，否则对于具有相同排序值的文档的排序顺序将是未定义的，并且可能导致丢失或重复的结果，每个文档的_id字段值是唯一的，但不建议使用这个字段，因为这个字段禁用了doc_value，所以对_id字段进行排序需要在内存中加载大量数据。相反，建议在另一个已启用doc_value的字段)。
+如第一次查询，根据state与email字段排序
+GET bank/_search?_source_includes=balance,city,email
+{
+  "size":10,
+  "query":{
+    "match":{
+      "address": "court"
+    }
+  },  
+  "sort": [   {    "state.keyword": {        "order": "desc"      }    },    {      "email.keyword":"desc"    }  ]  
+}
+最后一文档结果
+"total": 119,
+    "max_score": null,
+    "hits": [
+      {
+        "_index": "bank",
+        "_type": "_doc",
+        "_id": "813",
+        "_score": null,
+        "_source": {
+          "balance": 30833,
+          "city": "Fairmount",
+          "email": "ebonybishop@optique.com"
+        },
+        "sort": [
+          "WA",
+          "ebonybishop@optique.com"
+        ]
+      }
+下次翻页时将返回的Sort结果传入请求体中，那么查询就从这个对应的文档以后查询
+GET bank/_search?_source_includes=balance,city,email
+{
+  "size":10,
+  "query":{
+    "match":{
+      "address": "court"
+    }
+  }, 
+  "search_after":["WA","ebonybishop@optique.com"],
+  "sort": [    {      "state.keyword": {        "order": "desc"      }    },    {      "email.keyword":"desc"    }  ]
+}
+search_after不是自由跳转到随机页面的解决方案，而是并行滚动许多查询。它非常类似于Scroll API，但是与此不同，search_after参数是无状态的，它总是根据搜索器的最新版本进行解析。由于这个原因，在翻页间，排序顺序可能会根据索引的更新和删除而改变。
+
+_search_shards：会返回执行搜索请求的索引和分片。 这可以为解决问题或使用路由和分片首选项规划优化提供有用的反馈。 使用过滤后的别名时，过滤器将作为索引部分的一部分返回
+
+
+批量搜索_msearch，格式与批量_bulk一样
+GET twitter/_msearch
+{}
+{"query" : {"match_all" : {}}, "from" : 0, "size" : 10}
+{}
+{"query" : {"match_all" : {}}}
+{"index" : "twitter2"}
+{"query" : {"match_all" : {}}}
+参数max_concurrent_searches：用于控制多搜索中并发搜索的最大数据，默认是根据数据节点的数量与默认搜索线程池大小确定的
+参数max_concurrent_shard_requests：用于控制每个子搜索请求将执行的并发分片的最大数量。这个参数应该用于保护单个请求不超载集群（例如，缺省请求将命中集群中的所有索引，如果每个节点的分片数量很高，则会导致分片请求拒绝）。这个缺省值是基于集群中数据节点的数量，但最多是256。在某些情况下，并行性不是通过并发请求实现的，因为这种保护会导致性能下降。例如，在预期只有很少数量的并发搜索请求的环境中，可能有助于将该值增加到较高的数量
+
+count API允许轻松执行查询并获得该查询的匹配数(只返回数量，不返回文档)。它可以跨一个或多个索引执行.
+GET /bank/_count
+{
+  "query": {
+    "match": {
+      "state.keyword": "PA"
+    }
+  }
+}
+返回
+{
+  "count": 23,
+  "_shards": {
+    "total": 5,
+    "successful": 5,
+    "skipped": 0,
+    "failed": 0
+  }
+}
+
+Validate API：允许用户在不执行可能代价高昂的查询的情况下验证它是否正确，返回结果中有"valid"标志，为true正常，但这个执行只是随机在某个分片上执行，可能在别的分片上对查询的解释 一定相同，因此可以添加参数all_shards=true表示所有分片都验证解释
+GET twitter/_doc/_validate/query?rewrite=true&all_shards=true
+{
+  "query": {
+    "more_like_this": {
+      "like": {
+        "_id": "2"
+      },
+      "boost_terms": 1
+    }
+  }
+}
+query：应该不能省，表示有查询条件
+rewrite=true：对查询的解释
+{
+  "_shards": {
+    "total": 5,
+    "successful": 5,
+    "failed": 0
+  },
+  "valid": true,
+  "explanations": [
+    {
+      "index": "twitter",
+      "shard": 0,              
+      "valid": true,
+      "explanation": """MatchNoDocsQuery("empty BooleanQuery") -ConstantScore(_id:[fe 2f])"""   分片0对查询的解释
+    },
+    {
+      "index": "twitter",
+      "shard": 1,
+      "valid": true,
+      "explanation": """MatchNoDocsQuery("empty BooleanQuery") -ConstantScore(_id:[fe 2f])"""   分片1对查询的解释
+    }, 
+
+
+_explain：计算查询和特定文档的分数解释。这可以提供有用的反馈，不管文档是否匹配特定的查询。
+
+
+
+Profile API提供关于搜索请求中单个组件的执行的详细时间信息。它让用户了解如何在低级别执行搜索请求，以便用户可以理解为什么某些请求比较慢，并采取步骤对其进行改进
+GET /twitter/_search
+{
+  "profile": true,
+  "query" : {
+    "match" : { "message" : "some number" }
+  }
+}
+
+Field API：可以查询字段信息GET _field_caps?fields=*name,title，表示查询所有索引中以name结尾的字段信息与名为title字段的信息，会返回字段在索引中定义的类型，是否可搜索、可聚合等。
