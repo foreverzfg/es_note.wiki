@@ -1,0 +1,127 @@
+mysql :  (com.mysql.jdbc.Driver)  
+方式1： 直接jdbc url中指定参数
+ 
+Java代码 
+jdbc:mysql://127.0.0.1:3066/test?connectTimeout=3000&socketTimeout=60000  
+jdbc:mysql://127.0.0.1:3066/test?connectTimeout=3000&socketTimeout=60000
+ 
+方式2： 通过dbcp传递properties参数
+ 
+Java代码 
+<bean id="dataSource" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close">    
+         ..............   
+     <property name="connectionProperties"><value>connectTimeout=3000&socketTimeout=60000</value></property>   
+ </bean>  
+<bean id="dataSource" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close"> 
+        ..............
+<property name="connectionProperties"><value>connectTimeout=3000&socketTimeout=60000</value></property>
+</bean>
+ 
+
+
+
+
+oracle : (oracle.jdbc.OracleDriver) ， 没有找到对应的官方文档，通过反编译源码找到配置项
+ 
+oracle.net.nt.ConnStrategy中定义：  
+ 
+Java代码 
+public void createSocketOptions(Properties paramProperties)
+  {
+    String str1 = null;
+    String str2 = null;
+    int i = 0;
+    Enumeration localEnumeration = paramProperties.keys();
+    while (localEnumeration.hasMoreElements())
+    {
+      str1 = (String)localEnumeration.nextElement();
+      if (str1.equalsIgnoreCase("TCP.NODELAY"))
+      {
+        i = 1;
+        str2 = paramProperties.getProperty("TCP.NODELAY").toUpperCase();
+        if (str2.equals("NO"))
+          this.socketOptions.put(new Integer(0), "NO");
+        else
+          this.socketOptions.put(new Integer(0), "YES");
+      }
+      else if (str1.equalsIgnoreCase("oracle.net.READ_TIMEOUT"))
+      {
+        str2 = paramProperties.getProperty("oracle.net.READ_TIMEOUT");
+        this.socketOptions.put(new Integer(3), str2);
+      }
+      else if (str1.equalsIgnoreCase("oracle.net.CONNECT_TIMEOUT"))
+      {
+        str2 = paramProperties.getProperty("oracle.net.CONNECT_TIMEOUT");
+        this.socketOptions.put(new Integer(2), str2);
+      }
+      else if (str1.equalsIgnoreCase("oracle.net.ssl_server_dn_match"))
+      {
+        str2 = paramProperties.getProperty("oracle.net.ssl_server_dn_match");
+        this.socketOptions.put(new Integer(4), str2);
+      }
+      else if (str1.equalsIgnoreCase("oracle.net.wallet_location"))
+      {
+        str2 = paramProperties.getProperty("oracle.net.wallet_location");
+        this.socketOptions.put(new Integer(5), str2);
+      }
+      else if (str1.equalsIgnoreCase("oracle.net.ssl_version"))
+      {
+        str2 = paramProperties.getProperty("oracle.net.ssl_version");
+        this.socketOptions.put(new Integer(6), str2);
+      }
+      else if (str1.equalsIgnoreCase("oracle.net.ssl_cipher_suites"))
+      {
+        str2 = paramProperties.getProperty("oracle.net.ssl_cipher_suites");
+        this.socketOptions.put(new Integer(7), str2);
+      }
+      else if (str1.equalsIgnoreCase("javax.net.ssl.keyStore"))
+      {
+        str2 = paramProperties.getProperty("javax.net.ssl.keyStore");
+        this.socketOptions.put(new Integer(8), str2);
+      }
+      else if (str1.equalsIgnoreCase("javax.net.ssl.keyStoreType"))
+      {
+        str2 = paramProperties.getProperty("javax.net.ssl.keyStoreType");
+        this.socketOptions.put(new Integer(9), str2);
+      }
+      else if (str1.equalsIgnoreCase("javax.net.ssl.keyStorePassword"))
+      {
+        str2 = paramProperties.getProperty("javax.net.ssl.keyStorePassword");
+        this.socketOptions.put(new Integer(10), str2);
+      }
+      else if (str1.equalsIgnoreCase("javax.net.ssl.trustStore"))
+      {
+        str2 = paramProperties.getProperty("javax.net.ssl.trustStore");
+        this.socketOptions.put(new Integer(11), str2);
+      }
+      else if (str1.equalsIgnoreCase("javax.net.ssl.trustStoreType"))
+      {
+        str2 = paramProperties.getProperty("javax.net.ssl.trustStoreType");
+        this.socketOptions.put(new Integer(12), str2);
+      }
+      else if (str1.equalsIgnoreCase("javax.net.ssl.trustStorePassword"))
+      {
+        str2 = paramProperties.getProperty("javax.net.ssl.trustStorePassword");
+        this.socketOptions.put(new Integer(13), str2);
+      }
+      else
+      {
+        if (!str1.equalsIgnoreCase("ssl.keyManagerFactory.algorithm"))
+          continue;
+        str2 = paramProperties.getProperty("ssl.keyManagerFactory.algorithm");
+        this.socketOptions.put(new Integer(14), str2);
+      }
+    }
+    if ((i == 0) && (!this.reuseOpt))
+      this.socketOptions.put(new Integer(0), "YES");
+  }
+ 
+ 
+指定参数： 
+ 
+ 
+Java代码 
+<bean id="dataSource" class="org.apache.commons.dbcp.BasicDataSource" destroy-method="close">    
+     ..............   
+     <property name="connectionProperties"><value>oracle.net.CONNECT_TIMEOUT=3000&oracle.net.READ_TIMEOUT=60000</value></property>   
+ </bean>  
