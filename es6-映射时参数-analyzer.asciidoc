@@ -1,0 +1,175 @@
+analyzer ：“analyzer”用于配置分析器，以将字符串转换为词条或词项流。例如，字符串“The quick Brown Foxes.”。根据使用的分析器，可以分析成词条：quick, brown, fox。这些词条是为该字段索引的实际词项，这使得可以有效地搜索大块文本中的单个单词。此分析过程不仅只是在索引时发生，而且也在查询时发生：查询字符串需要传递相同（或类似）的分析器，以便它尝试查找的词项格式与索引时的相同。Elasticsearch附带了许多预定义的分析器，无需进一步配置即可使用。它还附带了许多character filters, tokenizers, and Token Filters，可以组合起来为每个索引配置自定义分析器。可以为每个查询、每字段、每个索引单独配置分析器，在索引时分析器的生效顺序为：最先是定义在字段上的分析器、其次是索引上名为"default“的分析器，最后若都没有则使用"standard"分析器。在查询时，分析器的生效顺序是：1、定义在查询消息中的分析器，2、映射时定义在字段里面的"search_analyzer "属性指定的分析器，3、映射时定义在字段里面的分析器，4、索引定义时，名为“default_search ”的分析器，5、索引上名为"default“的分析器，6、最后若都没有则使用"standard"分析器。
+例如：
+PUT /my_index_analyzer
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "text": {                    text字段使用的是"standard“分析器
+          "type": "text",                     
+          "fields": {
+            "english": { 
+              "type":     "text",
+              "analyzer": "english"          The text.english multi-field uses the english analyzer, which removes stop words and applies stemming. 使用的是english分析器，会去掉停用词并把单词还原成原始形式。
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+GEt my_index_analyzer/_analyze
+{
+  "field":"text",
+  "text":"The quick Brown Foxes."
+}
+响应如下：将文本拆分成4个词条，全部转换为小写，且保留了原始形式（复数）
+{
+  "tokens": [
+    {
+      "token": "the",
+      "start_offset": 0,
+      "end_offset": 3,
+      "type": "<ALPHANUM>",
+      "position": 0
+    },
+    {
+      "token": "quick",
+      "start_offset": 4,
+      "end_offset": 9,
+      "type": "<ALPHANUM>",
+      "position": 1
+    },
+    {
+      "token": "brown",
+      "start_offset": 10,
+      "end_offset": 15,
+      "type": "<ALPHANUM>",
+      "position": 2
+    },
+    {
+      "token": "foxes",
+      "start_offset": 16,
+      "end_offset": 21,
+      "type": "<ALPHANUM>",
+      "position": 3
+    }
+  ]
+}
+而对
+GET my_index_analyzer/_analyze 
+{
+  "field": "text.english",
+  "text": "The quick Brown Foxes."
+}响应如下：只有三个词条，去掉了停用词”the“，且词条全部还原成原始形式。
+{
+  "tokens": [
+    {
+      "token": "quick",
+      "start_offset": 4,
+      "end_offset": 9,
+      "type": "<ALPHANUM>",
+      "position": 1
+    },
+    {
+      "token": "brown",
+      "start_offset": 10,
+      "end_offset": 15,
+      "type": "<ALPHANUM>",
+      "position": 2
+    },
+    {
+      "token": "fox",
+      "start_offset": 16,
+      "end_offset": 21,
+      "type": "<ALPHANUM>",
+      "position": 3
+    }
+  ]
+}
+
+
+search_quote_analyzer ：search_quote_analyzer设置允许您为短语指定分析器，这在处理禁用停用词（不移除停用词）的短语查询的时特别有用。要禁用短语的停用词，需要使用三个分析器设置的字段：
+     用于索引包括停用词在内的所有词项的分析器设置
+     用于非短语查询的search_analyzer设置，用于删除停用词
+     用于短语查询的search_quote_analyzer设置，不会删除停用词
+例如：
+PUT my_index_search_quote_analyzer
+{
+   "settings":{
+      "analysis":{
+         "analyzer":{
+            "my_analyzer":{            “my_analyzer” analyzer which tokens all terms including stop words.所有词条包括停用词都分被分析
+               "type":"custom",
+               "tokenizer":"standard",
+               "filter":[
+                  "lowercase"
+               ]
+            },
+            "my_stop_analyzer":{         "my_stop_analyzer" analyzer which removes stop words 分析时将移除信用词
+               "type":"custom",
+               "tokenizer":"standard",
+               "filter":[
+                  "lowercase",
+                  "english_stop"
+               ]
+            }
+         },
+         "filter":{
+            "english_stop":{
+               "type":"stop",
+               "stopwords":"_english_"
+            }
+         }
+      }
+   },
+   "mappings":{
+      "_doc":{
+         "properties":{
+            "title": {
+               "type":"text",
+               "analyzer":"my_analyzer",                              用于索引时
+               "search_analyzer":"my_stop_analyzer",    在不是短信查询时使用，将会移除停用词
+               "search_quote_analyzer":"my_analyzer"   在短信查询时，不会移除查询内容中的停用词
+            }
+         }
+      }
+   }
+}
+
+PUT my_index_search_quote_analyzer/_doc/1
+{
+   "title":"The Quick Brown Fox"
+}
+
+PUT my_index_search_quote_analyzer/_doc/2
+{
+   "title":"A Quick Brown Fox"
+}
+
+GET my_index_search_quote_analyzer/_search
+{
+   "query":{
+      "query_string":{
+         "query":"\"the quick brown fox\"" 
+      }
+   }
+}
+由于"\"the quick brown fox\""查询被包装在引号中，因此它被检测为短语查询，因此search_quote_analyzer启动并确保不从查询文本“the quick brown fox”中删除停用词“the”。 my_analyzer分析器将返回以下标记[the，quick，brown，fox]，它将匹配其中一个文档。 同时，将使用my_stop_analyzer分析器分析术语查询，该分析器将过滤掉停用词。 因此，搜索"The quick brown fox"或"A quick brown fox"将返回两个文件，因为两个文件都包含以下标记[quick, brown, fox]。 如果没有search_quote_analyzer，则无法对短语查询进行精确匹配，因为短语查询中的停用词将被删除，从而导致两个文档匹配。
+响应如下：只匹配了一个文档
+"hits": {
+    "total": 1,
+    "max_score": 1.1507283,
+    "hits": [
+      {
+        "_index": "my_index_search_quote_analyzer",
+        "_type": "_doc",
+        "_id": "1",
+        "_score": 1.1507283,
+        "_source": {
+          "title": "The Quick Brown Fox"
+        }
+      }
+    ]
+  }
