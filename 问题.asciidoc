@@ -1,0 +1,81 @@
+1、Spring Maven的Sybase-Connector使用的是jtds。
+		<!-- https://mvnrepository.com/artifact/net.sourceforge.jtds/jtds  Sybase\SqlServer -->
+<dependency>
+    <groupId>net.sourceforge.jtds</groupId>
+    <artifactId>jtds</artifactId>
+    <version>1.3.1</version>
+</dependency>
+
+2、SpringAOP使用注解是，使用的是Aspectj的相关包，但同时仍然需要引入Spring-Aop
+<!-- https://mvnrepository.com/artifact/org.springframework/spring-aop -->
+<dependency>
+    <groupId>org.springframework</groupId>
+    <artifactId>spring-aop</artifactId>
+    <version>${springframework.version}</version>
+</dependency>
+
+		<!--使用AspectJ方式注解需要相应的包 -->
+		<dependency>
+			<groupId>org.aspectj</groupId>
+			<artifactId>aspectjrt</artifactId>
+			<version>${aspectj.version}</version>
+		</dependency>
+		<!--使用AspectJ方式注解需要相应的包 -->
+		<dependency>
+			<groupId>org.aspectj</groupId>
+			<artifactId>aspectjweaver</artifactId>
+			<version>${aspectj.version}</version>
+		</dependency>
+
+3、SpringMVC AOP不启作用：AOP应该在需要进行切面的类的相应配置中配置。如有Application.xml（用于配置Spring相关Service、Dao等）、SpringController.xml（用于配置Controller）。如果要对Controller进行AOP，那么AOP的配置应该配置在SpringController.xml文件而不是Application.xml中。对于使用注解方式，那么在SpringMVC配置类上添加@EnableAspectJAutoProxy注解即可
+
+4、AOP拦截的方法应该是与方法的访问权限一致：即不能拦截到私有方法，只能拦截公有方法与父类的Protected方法或同一包下的默认方法。
+
+
+5、有时通过注解注入时不成功，可能原因是在类上添加了别的注解
+
+
+6、微服务注册到eureka上显示的是机器名，改为IP地址显示：网上说在微服务客户端设置
+#eureka.instance.prefer-ip-address=true
+##eureka.instance.ip-address=10.116.24.148
+#eureka.instance.hoastname=10.116.24.148
+
+这些都不启作用，仍然为机器名，不过设置eureka.instance.instance-id=10.116.24.148:${server.port}　这个属性就起效了
+
+
+I
+7、SpringCloud是一个微服务工具集合，可以使用Eureka、Zookeeper、Consul做自己的注册中心，   SpringCloud + Eureka/Zookeeper/Consul
+Dubbo是一个微服务治理框架，推荐使用Zookeeper做注册中心，SpringBoot +Dubbo+Zookeeper
+
+
+
+8、spring cloud eureka 消费者使用服务名访问，不能访问的问题
+消费者已经拥有的从注册中心拉取服务名实例的权限，已经拥有服务名列表（服务名就是包含元元素，其中包含ip，port），为什么显示不知道的域名呢？当然了这就是我想当然的问题了。确实有从注册中心拿的服务实例列表，但是resttemplate只是类似于httpclient的一个发送rest风格的请求，它这里是没有办法去识别所谓的服务名的，不识别服务名当然就会报那个错误咯。在《spring Cloud 微服务实战》这本书上写的，一定要@loadBalance注解修饰的restTemplate才能实现服务名的调用，没有修饰的restTemplate是没有该功能的。@loadBalance是Netflix的ribbon中的一个负载均衡的注解，当我项目加了loadbalacnce的时候，
+至于为什么一定要该注解修饰，这里我大概讲一下。loadBalance这个注解加上之后，这个注解有3件事情要处理。
+
+    第一件就是从负载均衡器中选一个对应的服务实例，那有的人就会问为什么从负载均衡器中挑选，原因很明显就是，所有的服务名实例都放在负载均衡器中的serverlist。
+
+    第二件事情就是从第一件事情挑选的实例中去请求内容。
+
+    第三件事情就是由服务名转为真正使用的ip地址
+
+
+
+9、Hystrix:用于保护服务。主要功能：
+1）、服务降级：执行降级方法(fallbackMethod方法的签名要与业务方法签名一致，否则不会生效)
+2）、熔断：请求达到一定条件触发服务降级
+3）|、线程隔离：默认使用线程隔离（即同一微服务中，不同方法使用不同的线程池进行隔离）
+Hystrix默认的服务降级时间为1秒，即A访问B，B调用C时，若C在1S内没有返回给B，那么B将会执行降级的结果返回给A，此时B仍然在调用C（那么这样的话，降级仍然会执行真正的业务逻辑，做不了什么服务保护啊）-------->对于超时的请求，业务不会被中断(只是返回降级的结果)。但当超时引发熔断器启动后，后续一段时间内的请求都将进入fallback，不会再调用业务
+
+
+
+
+
+
+Tomcat启动后，不能读取tomcat\bin下面的文件，原因是代码里面文件路径获取方式为
+System.getProperty("user.dir")。
+user.dir是由启动脚本决定的，在哪里执行Java命令，user.dir返回的就是哪里。如与Tomcat平级的启动脚本start.sh里面
+./tomcat/bin/catalina.sh。那么user.dir就是start.sh所在的目录，因为不能读到Tomcat\bin下的文件。但如果start.sh里面的脚本这样写
+cd tomcat/bin
+./catalina.sh
+那么user.dir就是catalina.sh所有的目录，因此就能读取到tomcat/bin下面的配置
