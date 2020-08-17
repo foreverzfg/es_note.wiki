@@ -1,0 +1,359 @@
+//Sybase数据库select into 不能执行的情况
+use master  //这个不能修改
+go
+dump tran '数据库' with no_log
+go
+exec sp_dboption 'tempdb','select into/bulkcopy',true
+go
+exec sp_dboption '数据库','select into/bulkcopy',true
+go
+exec sp_dboption '数据库','trunc. log',true
+go
+
+ALTER TABLE dbo.all_user_route MODIFY area_code varchar(4) NOT NULL
+GO
+
+
+//删除主键参
+ALTER TABLE dbo.blacklist_basic
+    DROP CONSTRAINT pk_blacklist_basic
+GO
+
+ALTER TABLE dbo.blacklist_basic
+    DROP id
+GO
+
+配置Sybase数据库连接数
+sp_configure 'number of user connections'  连接数
+
+判断索引是否存在
+select 1 from sysindexes where name='索引名'
+
+判断某表上的某索引是否存在
+select sysobjects.id,sysobjects.name,sysindexes.name from sysobjects,sysindexes where sysobjects.id= sysindexes.id and sysobjects.type='U'
+and sysobjects.name='表名' and sysindexes.name='索引名'
+
+判断某表是否包含某列
+select 1 from sysobjects, syscolumns where sysobjects.name='表名' and syscolumns.name='列名' and sysobjects.id=syscolumns.id
+
+删除索引
+drop index 表名.索引名
+
+
+
+
+declare @v_s int
+declare @v_e int
+begin
+    set @v_s = 1
+    set @v_e = 99998
+    while( @v_s < @v_e)
+    begin
+      insert into route_info
+      values(@v_s+437,688,-1,'15531'+convert(varchar,@v_s),null,null,'null',0,2,20,0,0,0,'20140812104228','null','null','null',null,'15531'+convert(varchar,@v_s))
+      set @v_s = @v_s+1
+    end
+
+end
+
+
+查询前100条数据
+
+Sybase
+set rowcount 100 select * from detect_result_report_data where rowcount <100
+
+
+
+
+MYSQL:
+select * from tbl limit 100;
+
+ORACLE:
+select * from tbl where rownum<=100;
+
+SQL SERVER
+select top 100 * from tbl
+
+
+
+SELECT c.CustomerId,CompanyName FROM Customers c
+WHERE EXISTS(
+SELECT OrderID FROM Orders o WHERE o.CustomerID=c.CustomerID) 
+
+
+
+declare @maxid int
+declare @bb varchar(10)   要定义长度，不然赋值时只有一个字符
+select @maxid=max(id) from smg_item where type=1
+select @bb=convert(varchar(10),@maxid)
+        print @bb
+if @maxid = 5000 or @maxid is null           or 或， and 与
+    begin
+        select @maxid=99
+        select @bb=convert(varchar(10),@maxid)   要定义长度，不然赋值时只有一个字符
+        print @bb
+    end
+
+
+
+Sybase数据库表复制
+
+表不存在，创建并复制值
+select * into detect_result_report_data_bak from detect_result_report_data  
+表存在，复制值
+insert into detect_result_report_data select * from detect_result_report_data_bak
+
+
+
+创建表并把表设置为页锁
+--检测结果上报数据
+if exists(select 1 from sysobjects where name = 'detect_result_report_data')
+    drop table detect_result_report_data
+go
+create table detect_result_report_data(
+    report_time    char(19)  not null,   --上报时间
+    node_id        int       not null,   --节点id
+    task_id        int       not null,   --任务id
+    detect_type    int       not null,   --检测类型
+    m_err_code     int           null,   --m错误码
+    total_count    int       not null,   --消息总数
+    succ_count     int       not null,   --成功消息数或m错误码出现次数
+    inttime        int       not null    --上报时的整数时间
+)lock datapages
+go
+create index idx_date_rpt_data on detect_result_report_data(report_time)
+create index idx_inttime_rpt_data on detect_result_report_data(inttime)
+create index idx_itaskid_rpt_data on detect_result_report_data(task_id)
+go
+表锁》页锁》行锁
+
+
+表级锁，直接锁定整张表，在你锁定期间，其它进程无法对该表进行写操作。如果你是写锁，则其它进程则读也不允许
+行级锁,，仅对指定的记录进行加锁，这样其它进程还是可以对同一个表中的其它记录进行操作。
+页级锁，表级锁速度快，但冲突多，行级冲突少，但速度慢。所以取了折衷的页级，一次锁定相邻的一组记录。
+
+
+行级锁定的优点：
+
+· 当在许多线程中访问不同的行时只存在少量锁定冲突。
+
+· 回滚时只有少量的更改。
+
+· 可以长时间锁定单一的行。
+
+行级锁定的缺点：
+
+· 比页级或表级锁定占用更多的内存。
+
+· 当在表的大部分中使用时，比页级或表级锁定速度慢，因为你必须获取更多的锁。
+
+· 如果你在大部分数据上经常进行GROUP BY操作或者必须经常扫描整个表，比其它锁定明显慢很多。
+
+· 用高级别锁定，通过支持不同的类型锁定，你也可以很容易地调节应用程序，因为其锁成本小于行级锁定。
+
+在以下情况下，表锁定优先于页级或行级锁定：
+
+· 表的大部分语句用于读取。
+
+· 对严格的关键字进行读取和更新，你可以更新或删除可以用单一的读取的关键字来提取的一行：
+
+· UPDATE tbl_name SET column=value WHERE unique_key_col=key_value;
+· DELETE FROM tbl_name WHERE unique_key_col=key_value;
+· SELECT 结合并行的INSERT语句，并且只有很少的UPDATE或DELETE语句。
+
+· 在整个表上有许多扫描或GROUP BY操作，没有任何写操作。
+
+
+
+
+启动Sybase
+sybase用户进入sybase/ASE-12_5/install> ./startserver -f  RUN_Sybase服务名(其中Sybase服务名可以通过
+echo $SYBASE查看
+
+
+)。 或者 ./ RUN_SYBASE &
+
+
+
+也可以通过用户进入sybase/ASE-12_5/install>目录后 执行showserver命令。在返回的结果UID那一列
+
+
+kill -9 杀掉Sybase服务进程 ，即showserver 下面的pId
+
+
+
+一. SYBASE 系统参数调整
+1.内存
+sp_configure "max memory",1500000 重启生效（设置为共享内存的75%）
+sp_configure "allocate max shared mem",1 启动的时候自动分配max memory指定的最大内存
+sp_cacheconfig "default data cache","1500m" 设置数据缓存（设置为max memory的一半）
+sp_cacheconfig "default data cache","cache_partition=2" 是CPU数量的倍数,对数据缓冲区分区
+sp_poolconfig "default data cache","64m","16k" 设置16K 数据缓存
+sp_poolconfig "default data cache","128m","8k" 设置8K 数据缓存
+sp_configure "procedure cache size",90000 存储过程数据缓存sp_cacheconfig 'tempdb_cache','200m','mixed' 创建命名高速缓存sp_bindcache 'tempdb_cache',tempdb 捆绑临时数据库到tempdb_cache高速缓存
+
+2.cpu
+sp_configure "max online engines",2 设置使用的CPU数量
+sp_configure "number of engines at startup",2 启动时使用CPU数量
+
+3. 网络
+sp_configure "default network packet size",2048 设置网络传送包的大小(重启动生效)
+sp_configure "max network packet size",2048
+
+4. 其他资源使用
+sp_configure "number of locks",100000 锁使用数量
+sp_configure "number of open indexes",5000 打开索引
+sp_configure "number of open objects",5000 打开对象
+sp_configure "number of user connections",1000 用户连接数
+sp_configure "number of device",100 新建设备最大数量
+
+
+二. sybase 设备调整
+
+数据设备与日志设备必须分开，添加临时数 据库设备
+
+1. 数据设备
+sp_deviceattr devname,"dsync",true
+2. 日志设备
+sp_deviceattr devname,"dsync",false
+3. 临时数据库设备
+sp_deviceattr devname,"dsync",false
+
+
+三. sybase 数据结构调整
+
+1. 数据库对象表、索引。。
+(1) 对表新建合理的索引，定期分析表
+update statistics tabname (不锁表)
+(2)整理数据库空间 (锁表，剩余空间必须为最大表的1.2倍)
+reorg rebuild tabname
+recreate clustered index
+(3)重新编译存储过程与触发器
+sp_recompile usertable (与表相关联的存储过程和触发器)
+
+
+四. sybase 数据库监控
+
+1. 数据库死进程
+select * from master..syslogshold
+
+
+五. sybase 数据库启动参数
+
+-T3607 master
+-T3608 其他数据
+-m 单
+
+
+insert into cr_userext(name,id,userid,value)  select 'originalPwd',convert(varchar(32),u.id),u.id,p.password from cr_user u,cr_password p where u.id = p.userid
+
+
+
+
+Sybase主键自增
+create table APP_USER (
+   id INT  identity,
+   sso_id VARCHAR(30) NOT NULL,
+   password VARCHAR(100) NOT NULL,
+   first_name VARCHAR(30) NOT NULL,
+   last_name  VARCHAR(30) NOT NULL,
+   email VARCHAR(30) NOT NULL,
+   state VARCHAR(30) NOT NULL, 	
+   PRIMARY KEY (id),
+   UNIQUE (sso_id)
+)with identity_gap=1
+go
+INSERT INTO APP_USER(sso_id, password, first_name, last_name, email, state) VALUES ('yiibai','123456', 'Yiibai','Watcher','admin@yiibai.com', 'Active')
+go
+
+注意：在id 列，就不要写 not null，这样可能会造成脚本不能执行
+
+
+
+Sybase数据库恢复
+1、切换到Sybase用户 
+2、若Sybase下有多个服务（比如在不同的端口上）那么执行more interfaces会列出所有的服务名及对应的端口
+如
+
+
+
+3、连接到对应的服务
+isql -U用户名 -P密码 -S 服务名
+isql -Usa -Pzxf118 -S SYBASEBK
+
+4、恢复数据
+load database 目标数据库名  form "数据文件路径"
+go
+
+如load database zxsmgw from "/home/JLhywg_20181025.dmp"
+go
+
+上线数据库
+online database  数据库名
+go
+
+注意在恢复数据之前需要先建数据库，且设备空间有足够，
+Data on dump will not fit into current database. Need 3000 Mbyte database.da
+如果不够需要扩大设备
+
+
+
+Sybase存储过程统计表数量
+IF OBJECT_ID('testa') IS NOT NULL
+BEGIN
+    DROP PROCEDURE testa
+    IF OBJECT_ID('testa') IS NOT NULL
+        PRINT '<<< FAILED DROPPING PROCEDURE testa>>>'
+
+END
+go
+create  procedure testa
+as 
+    begin
+        truncate table table_count
+        declare @table_name varchar(100),@i int
+        declare table_Cursor cursor for select name from sysobjects where type='U' order by name
+        open table_Cursor
+            fetch  table_Cursor into @table_name
+            select @i = 0
+            while @@fetch_status = 0
+            begin
+                exec('begin
+                        declare @counts int
+                        select @counts=count(1) from ' + @table_name + '
+                            insert into table_count values(''' + @table_name + ''', @counts) 
+                      end')
+                     fetch table_Cursor into @table_name
+          end
+         close table_Cursor
+        deallocate table_Cursor
+end
+
+
+有时连接不上Sybase，可能是因为数据库连接数不够，
+查看数据库连接数 sp_configure 'number of user connections' 
+修改数据库连接数 sp_configure 'number of user connections',200
+查看都有哪些连接 sp_who
+
+sp_configure 'max memory' 60229
+
+数据库执行时出错
+SQL Error: 1105, SQLState: S1000
+Can't allocate space for object 'temp worktable' in database 'tempdb' because 'system' segment is full/has no free extents. If you ran out of space in syslogs, dump the transaction log. Otherwise, use ALTER DATABASE to increase the size of the segment.
+
+是因为临时数据库'tempdb'设置太小，需要在master这个数据库上，修改'tempdb'的大小alter database tempdb on ictgw0718 = 1000  其中ictgw0718是报错的数据库所在的设备。1000单位是M，查看tempdb的大小
+sp_helpdb tempdb
+
+
+
+
+SYBASE启动时出错
+The value of the 'max memory' parameter (23552) defined in the configuration file is not high enough to set the other parameter values specified in the configuration file. 'max memory' should be greater than the 'total logical memory' '25106'.
+
+原因分析：在更改完用户最大连接数后，没有及时调整数据库的最大内存。因为每个用户连接都需要一定的内存。
+
+      解决方法：
+     1、在sybase安装根目录下找到当前数据库服务器的.cfg配置文件。（在sybase/ASE-15_0目录下，找到SYBASE.cfg，其中SYBASE为当前数据库的服务器名）
+     2、将[User Environment]节下的number of user connections的值改为原来的默认值（50），重新启动计算机后，数据库服务就能起来了。
+     3、如果想重新设置用户最大连接数，先找到[Physical Memory]节下的max memory，修改该值，使适合新的用户连接数所需要的值。再更改最大用户连接数。
+    4、这样问题就全部解决了。
