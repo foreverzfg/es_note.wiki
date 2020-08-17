@@ -1,0 +1,868 @@
+删除索引时不能通过索引别名删除
+要禁用允许通过通配符或_all删除索引，可将elastaticsearch.yml中中的action.destructive_requires_name设置为true。 也可以通过群集更新设置api更改此设置
+
+索引别名：一个别名可以对应多个索引，所有API都自动将别名转换为实际索引名称。别名还可以与过滤器相关联，过滤器将在搜索和路由值时自动应用。别名不能与索引具有相同的名称。
+POST /_aliases
+{
+    "actions" : [
+        { "add" : { "index" : "test1", "alias" : "alias1" } },对名为test1的索引添加别名alias1
+        { "remove" : { "index" : "test2", "alias" : "alias2" } }，移除索引test的别名alias2
+        { "add" : { "index" : "test2", "alias" : "alias1" } }，  对名为test2的索引也添加同一别名alias1
+        { "add" : { "indices" : ["test3", "test4"], "alias" : "alias1" } }， 同时对索引"test3", "test4"也添加同一别名alias1
+        { "add" : { "index" : "minotor*", "alias" : "all_monitor_indices" } },对当前所有以minotor为索引名开始的索引添加别名all_monitor_indices
+    ]
+}
+带有过滤器的别名提供了一种创建相同索引的不同“视图”的简单方法。可以使用查询DSL定义过滤器，并将其应用于具有此别名的所有搜索、计数、按查询删除等操作。要创建经过筛选的别名，首先需要确保映射中已经存在字段。
+POST /_aliases
+{
+  "actions" : [
+    {
+      "add" : {
+        "index" : "test1",
+         "alias" : "alias2_filter",
+         "filter" : { "term" : { "user" : "kimchy" } }  在索引test1上的user字字段上值为kimchy的过滤器创建一个别名alias2_filter
+      }
+    }
+  ]
+}
+
+可以将路由值与别名相关联。该特性可以与过滤别名一起使用，以避免不必要的分片操作。下面的命令创建一个指向索引test的别名alias1。在创建别名alias1之后，具有此别名的所有操作将自动修改为使用值1进行路由
+POST /_aliases
+{
+    "actions" : [
+        {
+            "add" : {
+                 "index" : "test",
+                 "alias" : "alias1",
+                 "routing" : "1"
+            }
+        }
+    ]
+}
+也可以为搜索和索引操作指定不同的路由值
+POST /_aliases
+{
+    "actions" : [
+        {
+            "add" : {
+                 "index" : "test",
+                 "alias" : "alias2",
+                 "search_routing" : "1,2",    搜索路由可能包含以逗号分隔的多个值
+                 "index_routing" : "2"        索引路由只能包含一个值
+            }
+        }
+    ]
+}
+如果使用路由别名的搜索操作也具有路由参数，则使用参数中指定的搜索别名路由和路由的交集。例如，以下命令将使用“2”作为路由值：那么如果无交集呢？
+GET /alias2/_search?q=user:kimchy&routing=2,3
+
+可以将别名指向的索引关联为写索引。 指定后，针对指向多个索引的别名的所有索引和更新请求将尝试解析为写索引的一个索引。 每个别名只能将一个索引分配为一次写入索引。 如果未指定写入索引且别名引用了多个索引，则不允许写入（因为别名对应到多个索引，不知道该向哪个索引写入数据）。所以需要在创建别名时指定写索引
+POST /_aliases
+{
+    "actions" : [
+        {
+            "add" : {
+                 "index" : "test",
+                 "alias" : "alias1",
+                 "is_write_index" : true
+            }
+        }, {
+            "add" : {
+                 "index" : "test2",
+                 "alias" : "alias1",
+                 "is_write_index" : false
+            }
+        }
+    ]
+}
+那么通过别名修改数据时，所有的操作都只会到test这个索引上，如果别名只对应一个索引，那么这个索引就是写索引，无需要再显示用is_write_index指定
+没有为索引显式设置is_write_index：true且仅引用一个索引的别名将使引用的索引表现得好像它是写入索引，直到引用另一个索引。 此时，将没有写索引，写入将被拒绝
+在创建索引时创建别名
+PUT /logs_20162801
+{ "mappings" : { 
+    "_doc" : {
+        "properties" : { 
+            "year" : {"type" : "integer"} 
+        } 
+    } 
+  }, 
+  "aliases" : { 
+    "current_day" : {},   这个别名包含全部数据
+    "2016" : {        这个别名只有year为2016的数据
+      "filter" : {
+        "term" : {"year" : 2016 }
+        }
+      } 
+  } 
+}
+查看索引下的别名信息 GET /{索引名}/_alias/{别名}如
+GET /logs_20162801/_alias/* 查看索引logs_20162801下的全部别名，结果如下
+{
+  "logs_20162801": {
+    "aliases": {
+      "2016": {
+        "filter": {
+          "term": {
+            "year": 2016
+          }
+        }
+      },
+      "current_day": {}
+    }
+  }
+}
+查询别名对应的索引
+GET /_alias/20* 即查看以20开头的别名对应的所有索引信息，结果如下
+{
+  "logs_20162801": {
+    "aliases": {
+      "2016": {
+        "filter": {
+          "term": {
+            "year": 2016
+          }
+        }
+      }
+    }
+  }
+}
+GET /_alias/30* 结果如下
+{
+  "error": "alias [30*] missing",
+  "status": 404
+}
+HEAD命令与GET一样，HEAD只是用来查看别名是否存在，返回结果
+HEAD _alias/20*     HEAD /logs_20162801/_alias/20*
+200 - OK
+
+HEAD _alias/30*     HEAD /logs_20162801/_alias/30*
+404 - Not Found
+
+查看索引是否存在用Head如HEAD /dsafdsa
+
+打开关闭索引
+POST /索引名/_open
+POST /索引名/_close
+可用使用通配符，也可以使用_all对所有索引进行打开或关闭，关闭的索引不能进行查询、修改。通过在配置文件中将配置action.destructive_requires_name设置为true,那么就不能使用_all关键字，将cluster.indices.close.enable设置为false那么就不能关闭索引
+
+
+收缩索引
+收缩索引API允许您将现有索引缩小为具有较少主分片的新索引。 目标索引中请求的主分片数必须是源索引中分片数的一个因子。 例如，具有8个主分片的索引可以缩小为4个，2个或1个主分片，或者具有15个主分片的索引可以缩小为5个，3个或1个。如果索引中的分片数是素数，它可以 只能缩小为一个主要分片。 在缩小之前，索引中每个分片的副本必须存在于同一节点上（一个节点上必须有全部的数据？只要主分片与副本分片合起来有全部数据就行了？）。
+收缩索引原理：
+首先，它创建一个新的目标索引，其定义与源索引相同，但主分片数量较少。
+然后，它将源索引中的段硬链接到目标索引。（如果文件系统不支持硬链接，则会将所有段复制到新索引中，这是一个更耗时的过程。）
+最后，它恢复了目标索引，好像它是一个刚重新打开的封闭索引。
+为了收缩索引，必须将索引标记为只读，并且索引中每个分片的副本必须重定位到同一节点并且为索引健康状态绿色。通过下面的参数将索引标识为只读，且将数据合集在一个节点上
+PUT website/_settings
+{
+  "index.routing.allocation.require._name":"node-master",  将数据集合在名为node-master的节点上，执行后，其他节点可能存在数据，也可能某些节点没有数据了
+  "index.blocks.write":true        设置索引不可写
+}
+目标索引添加到集群状态后，上述请求会立即返回 - 它不会等待收缩操作开始。
+索引只有满足以下要求才能缩小：
+     目标索引不得存在
+     源索引必须具有比目标索引更多的主分片。
+     目标索引中的主分片数必须是源索引中主分片数的一个因子。 源索引必须具有比目标索引更多的主分片。
+     所有分片中的文档总数不得超过2,147,483,519个，这些分片将缩小为目标索引上的单个分片，因为这是可以放入单个分片的最大文档数。
+     处理收缩过程的节点必须具有足够的可用磁盘空间，以容纳现有索引的第二个副本
+
+_shrink API类似于create index API，并接受目标索引的设置和别名参数，如
+POST my_source_index/_shrink/my_target_index?copy_settings=true
+{
+  "settings": {
+    "index.number_of_replicas": 1,   
+    "index.number_of_shards": 1,     必须是源索引主分片的因子数
+       "index.codec": "best_compression"            最佳压缩仅在对索引进行新写入时生效，例如强制合并分片到单个段时。
+  },
+  "aliases": {
+    "my_search_indices": {}
+  }
+}
+可以通过_cat或 _cluster API查看收缩进度
+
+拆分索引（_split）
+拆分索引API允许您将现有索引拆分为新索引，其中每个原始主分片在新索引中拆分为两个或更多主分片（应该必须是主分片的倍数）。过程
+
+首先，它创建一个新的目标索引，其定义与源索引相同，但主分片数量较多。
+然后，它将源索引中的段硬链接到目标索引。 （如果文件系统不支持硬链接，则会将所有段复制到新索引中，这是一个更耗时的过程。）
+创建低级文件后，将再次对所有文档进行哈希处理，以删除属于不同分片的文档。
+最后，它恢复了目标索引，好像它是一个刚重新打开的封闭索引。
+拆分索引也要求先将源索引设置为不可写 "index.blocks.write":true。目标索引要不存在。
+如
+POST my_source_index/_split/my_target_index?copy_settings=true
+{
+  "settings": {
+    "index.number_of_shards": 5   目标索引的分片数为5（可以推测源索引my_source_index的主分片数为1）
+  },
+  "aliases": {
+    "my_search_indices": {}
+  }
+}
+my_source_index为源索引， my_target_index为目标索引此索引现在不存在。
+_split会立即返回：一旦将目标索引添加到群集状态，上述请求立即返回 - 它不等待分割操作开始。
+在分配任何分片之前，只要目标索引已添加到群集状态，_split API就会立即返回。 此时，所有分片都处于未分配状态。 如果由于任何原因无法分配目标索引，则其主分片将保持未分配状态，直到可以在该节点上分配该分片。分配主分片后，它将进入状态初始化，并开始分割过程。 拆分操作完成后，分片将变为活动状态。 此时，Elasticsearch将尝试分配任何副本，并可能决定将主分片重定位到另一个节点。由于拆分操作会创建一个新的索引以将分片拆分为，因此索引创建的等待活动分片设置也适用于拆分索引操作。
+可以通过_cat或 _cluster API查看拆分进度
+
+翻转索引（_rollover )
+当现有索引被认为太大或太旧时，翻转索引API将别名转移到新索引,
+PUT /logs-000001 
+{
+  "aliases": {
+    "logs_write": {}
+  }
+}
+
+# Add > 1000 documents to logs-000001
+翻转索引
+POST /logs_write/_rollover 
+{
+  "conditions": {  条件：当原索引logs-000001创建时间大于7天或者文档数量超过1000或者索引大小超过5G时会新生成一个索引logs-000002，并将别名logs_write指向logs-000002
+    "max_age":   "7d",
+    "max_docs":  1000,
+    "max_size":  "5gb"
+  }，
+"settings": {
+    "index.number_of_shards": 2
+  }
+}
+
+新创建的索引名也可以指定如：
+POST /my_alias/_rollover/my_new_index_name
+{
+  "conditions": {
+    "max_age":   "7d",
+    "max_docs":  1000,
+    "max_size": "5gb"
+  }
+}
+rollover API支持dry_run模式，可以在不执行实际翻转的情况下检查请求条件：
+POST /logs_write/_rollover?dry_run
+{
+  "conditions" : {
+    "max_age": "7d",
+    "max_docs": 1000,
+    "max_size": "5gb"
+  }
+}
+
+_mapping API，用于修改或添加属性
+PUT twitter/_mapping/_doc 
+{
+  "properties": {
+    "email": {
+      "type": "keyword"
+    }
+  }
+}
+通常，无法更新现有字段的映射（即不能对已经存在的字段进行修改（修改类型））。但 这条规则有一些例外。 例如：
+     可以将新属性添加到Object数据类型字段。
+     可以将新的多字段添加到现有字段中。
+     ignore_above参数可以更新。
+例如创建如下索引
+PUT my_index 
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "name": {
+          "properties": {
+            "first": {
+              "type": "text"
+            }
+          }
+        },
+        "user_id": {
+          "type": "keyword"
+        }
+      }
+    }
+  }
+}
+更改
+PUT my_index/_mapping/_doc
+{
+  "properties": {
+    "name": {
+      "properties": {
+        "last": {  在name下面添加了last属性
+          "type": "text"
+        }，
+
+      }
+    },
+    "user_id": {
+      "type": "keyword",
+      "ignore_above": 100 
+    }
+  }
+}
+GET /my_index结果如下
+"mappings": {
+      "_doc": {
+        "properties": {
+          "name": {
+            "properties": {
+              "first": {
+                "type": "text"
+              },
+              "last": {
+                "type": "text"
+              }
+            }
+          },
+          "user_id": {
+            "type": "keyword",
+            "ignore_above": 100
+          }
+        }
+      }
+    }
+
+查看类型Mapping
+GET /索引名/_mapping/类型名
+如 GET /my_index/_mapping/_myType
+GET /_all/_mapping  或  GET /_mapping 查看所有索引的所有类型
+查看字段Mapping，语法
+{index}/{type}/_mapping/field/{field} 其中{index}、{type}、{field}可以单个也可以多个（用逗号分隔）、也可以用通配置符，例如有如下索引
+PUT publications
+{
+    "mappings": {
+        "_doc": {
+            "properties": {
+                "id": { "type": "text" },
+                "title":  { "type": "text"},
+                "abstract": { "type": "text"},
+                "author": {
+                    "properties": {
+                        "id": { "type": "text" },
+                        "name": { "type": "text" }
+                    }
+                }
+            }
+        }
+    }
+}
+GET publications/_mapping/_doc/field/title？include_defaults=true返回结果如下
+{
+  "publications": {
+    "mappings": {
+      "_doc": {
+        "title": {
+          "full_name": "title",
+          "mapping": {
+            "title": {
+              "type": "text",
+              "boost": 1,  黄色部分是因为添加了参数include_defaults=true才会返回。
+              "index": true,   
+              "store": false,
+              "doc_values": false,
+              "term_vector": "no",
+              "norms": true,
+              "index_options": "positions",
+              "eager_global_ordinals": false,
+              "similarity": "BM25",
+              "analyzer": "default",
+              "search_analyzer": "default",
+              "search_quote_analyzer": "default",
+              "include_in_all": true,
+              "position_increment_gap": -1,
+              "fielddata": false
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+查看类型是否存在
+HEAD /索引名/_mapping/类型名，如HEAD twitter/_mapping/tweet，存在时返回200OK，不存在返回404
+
+更新索引
+PUT /twitter/_settings
+{
+    "index" : {
+        "number_of_replicas" : 2
+    }
+}
+若要将设置还原为默认值，则将其值设置为null即可，如
+PUT /twitter/_settings
+{
+    "index" : {
+        "number_of_replicas" : null
+    }
+}
+
+
+更改已关闭索引上的静态或动态索引设置可能会导致不正确的设置，如果不删除并重新创建索引，则无法纠正这些设置
+
+
+以下是与任何特定索引模块无关的所有动态索引设置的列表：
+index.number_of_replicas   
+每个主分片的副本分片个数
+默认为1
+index.auto_expand_replicas
+根据集群中数据节点的数量自动扩展副本的数量。设置为以破折号分隔的下界和上界（例如，0-5）或将all用于上界（例如，0-all）。注意，自动扩展的副本数量没有考虑任何其他分配规则，如碎片分配感知、过滤或每个节点的总碎片，如果适用的规则阻止分配所有副本，则这可能导致集群健康变为黄色。
+默认为false（即禁用）
+index.refresh_interval
+多久自动刷新
+默认1s,若设置为-1表示不自动刷新，那么需要手动调用刷新，否则数据的更改不会反映出来
+index.max_result_window
+搜索到此索引的from + size的最大值。.搜索请求占用堆内存，时间与+大小成比例，这限制了内存。 请参阅Scroll或Search After以获得更有效的替代方案
+
+ 默认为10000
+index.max_inner_result_window
+内部命中定义的from + size的最大值和顶部命中此命数的聚合。 .内部命中和顶部命中聚合使堆内存和时间与+大小成比例，这限制了内存
+
+默认为100
+index.max_rescore_window
+在搜索此索引时rescore请求的window_size的最大值。搜索请求占用堆内存，时间与max（window_size，from + size）成正比，这限制了内存
+ 默认为index.max_result_window，默认为10000.
+index.max_docvalue_fields_search
+查询中允许的最大docvalue字段数。 文档值字段的成本很高，因为它们可能会导致每个字段的每个文档搜索。
+默认为100.
+index.max_script_fields
+查询中允许最大的script字段个数
+默认32
+index.max_ngram_diff
+NGramTokenizer和NGramTokenFilter的min_gram和max_gram之间允许的最大差异。
+默认为1
+index.max_shingle_diff
+ShingleTokenFilter的max_shingle_size 与min_shingle_size之间允许的最大差异。
+默认为3
+index.blocks.read_only
+设置为true以使索引和索引元数据只读，false设置为允许写入和元数据更改。
+
+index.blocks.read_only_allow_delete
+与index.blocks.read_only相同，但允许删除索引以释放资源。
+
+index.blocks.read
+若设置为true那么表示禁用对索引的读取操作
+默认false
+index.blocks.write
+设置为true以禁用对索引的数据写入操作。 与read_only不同，此设置不会影响元数据。 例如，您可以使写入块关闭索引，但不能使read_only块关闭索引。
+
+index.blocks.metadata
+若设置为true那么表示禁用对索引元数据的读取与写入操作
+
+index.max_refresh_listeners
+索引的每个分片上可用的最大刷新侦听器数。 这些侦听器用于实现refresh = wait_for
+
+index.max_terms_count
+terms查询中最大trems数
+65536
+index.routing.allocation.enable
+控制索引中分片的分配,取值如下：
+all：允许为所有分片分配分片
+primaries ：只允许分配主分片
+new_primaries：仅允许为新创建的主分片分配分片
+none：不允许分片分配
+all
+index.routing.rebalance.enable
+为索引启用分片重新平衡，取值如下：
+all：允许所有分片重新平衡
+primaries：仅允许主分片重新平衡
+replicas：仅允许副本分片进行重新平衡
+none：不允许进行分片重新平衡
+all
+index.gc_deletes
+已删除文档的版本号仍可用于进一步版本化操作的时间长度。 
+默认为60s
+index.max_regex_length
+查询中可以使用的正则表达式的最大长度
+1000
+index.default_pipeline
+此索引的默认接收节点管道。 如果设置了默认管道且管道不存在，索引请求将失败。 可以使用pipeline参数覆盖默认值。 特殊管道名称_none表示不应运行摄取管道
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+       以下是与任何特定索引模块无关的所有静态索引设置的列表：
+index.number_of_shards
+索引应具有的主分片数。 默认为5.此设置只能在索引创建时设置。 它不能在被关闭的索引上更改。 注意：每个索引的分片数限制为1024。 此限制是一个安全限制，用于防止意外创建可能因资源分配而导致群集不稳定的索引。 可以通过在作为群集一部分的每个节点上指定export ES_JAVA_OPTS =“ - Des.index.max_number_of_shards = 128”系统属性来修改限制。通过设置环境变量，就只能是128
+5
+index.shard.check_on_startup
+是否应该在开启之前检查碎片是否有损坏。当检测到损坏时，它将防止碎片被打开。取值：
+false：打开分片时不要检查是否有损坏。
+true：检查物理和逻辑损坏。这在CPU和内存使用方面要昂贵得多。
+checksum：查检是否有物理损坏
+fix：与false一样，不过在7版本中会废弃
+
+
+false
+index.codec
+索引压纹方式，默认LZ4,但可用另外值best_compression来获得最大的压缩比例
+
+index.routing_partition_size
+自定义路由值可以到达的分片的数量。默认值为1，只能在创建索引时设置。这个值必须小于index.number_of_shards，除非index.number_of_shards值也是1。
+
+
+
+
+
+
+
+
+
+
+
+  更新索引分析器
+如果后来需要在索引上添加分析器，那么需要先关闭索引，再添加分析器，最后再打开索引
+POST /twitter/_close         关闭索引
+
+PUT /twitter/_settings      添加分析器
+{
+  "analysis" : {
+    "analyzer":{
+      "content":{
+        "type":"custom",
+        "tokenizer":"whitespace"
+      }
+    }
+  }
+}
+
+POST /twitter/_open  打开索引
+
+可以使用更新设置API来动态地将索引从批量索引的更高性能更改为更实时的索引状态。在开始批量索引之前，使用
+PUT /twitter/_settings
+{
+    "index" : {
+        "refresh_interval" : "-1"  不自动刷新 或者另一种方式是创建索引时不创建副本分片
+    }
+}
+等修改查询完成后，再设置自动刷新
+
+Get Settings获取索引设置，示例如下：
+GET /twitter,kimchy/_settings
+GET /log_2013_-*/_settings/index.number_*
+GET /_all/_settings
+
+GET /log_2013_*/_settings
+
+
+分析Analyze
+对文本执行分析过程并返回文本的标记细分。可以在不指定索引的情况下使用
+GET _analyze 
+{
+  "analyzer" : "standard",
+  "text" : "this is a test"
+}
+GET _analyze 
+{
+  "analyzer" : "standard",
+  "text" : ["this is a test", "the second text"]   多个文本
+}
+也可以构建自定义的分析器
+GET _analyze
+{
+  "tokenizer" : "keyword",
+  "filter" : ["lowercase"],
+  "text" : "this is a test"
+}
+GET _analyze
+{
+  "tokenizer" : "keyword",
+  "filter" : ["lowercase", {"type": "stop", "stopwords": ["a", "is", "this"]}],
+  "char_filter" : ["html_strip"],
+  "text" : "this is a <b>test</b>"
+}
+也可以指定索引，没有指定分析器那么就使用analyze_sample的分析器分析文本，
+GET analyze_sample/_analyze
+{
+  "text" : "this is a test"
+}
+GET analyze_sample/_analyze  
+{
+  "analyzer" : "whitespace", 也可以为索引指定分析器
+  "text" : "this is a test"
+}
+分析器可以基于字段映射派生，例如：
+GET analyze_sample/_analyze
+{
+  "field" : "obj1.field1", 将导致分析基于obj1.field1映射中配置的分析器（如果没有，则使用默认索引分析器）。
+  "text" : "this is a test"
+}
+如果需要返回更详细的分析信息，可以将参数explain设置为true,将输出所有属性，也可以指定属性输出如
+GET _analyze
+{
+  "tokenizer" : "standard",
+  "filter" : ["snowball"],
+  "text" : "detailed output",
+  "explain" : true,
+  "attributes" : ["keyword","bytes"]  只输出keyword与bytes属性
+}结果如下
+{
+  "detail": {
+    "custom_analyzer": true,
+    "charfilters": [],
+    "tokenizer": {
+      "name": "standard",
+      "tokens": [
+        {
+          "token": "detailed",
+          "start_offset": 0,
+          "end_offset": 8,
+          "type": "<ALPHANUM>",
+          "position": 0,
+          "bytes": "[64 65 74 61 69 6c 65 64]"
+        },
+        {
+          "token": "output",
+          "start_offset": 9,
+          "end_offset": 15,
+          "type": "<ALPHANUM>",
+          "position": 1,
+          "bytes": "[6f 75 74 70 75 74]"
+        }
+      ]
+    },
+    "tokenfilters": [
+      {
+        "name": "snowball",
+        "tokens": [
+          {
+            "token": "detail",
+            "start_offset": 0,
+            "end_offset": 8,
+            "type": "<ALPHANUM>",
+            "position": 0,
+            "bytes": "[64 65 74 61 69 6c]",
+            "keyword": false
+          },
+          {
+            "token": "output",
+            "start_offset": 9,
+            "end_offset": 15,
+            "type": "<ALPHANUM>",
+            "position": 1,
+            "bytes": "[6f 75 74 70 75 74]",
+            "keyword": false
+          }
+        ]
+      }
+    ]
+  }
+}
+
+索引模版
+索引模板允许您定义在创建新索引时自动应用的模板。 模板包括设置和映射以及控制模板是否应该应用于新索引的简单模式模板（一般为表达式，控制创建哪些名称的索引需要使用模版）。模板仅在索引创建时应用。 更改模板不会对现有索引产生影响。创建索引时定义的设置将优先于模板中定义的任何匹配的设置。索引模版可以用/*   */进行注释，注释可在任何地方。如
+PUT _template/template_1
+{
+  "index_patterns": ["te*", "bar*"],  /*对所有索引名匹配te*或bar*的索引使用此模版*/
+  "settings": {
+    "number_of_shards": 5
+  },
+  "mappings": {
+    "_doc":{
+      "_source":{
+        "enabled":false
+      },
+      "properties":{
+        "host_name":{
+          "type":"keyword"
+        },
+        "createdtime":{
+          "type":"date",
+          "format":"yyyy-MM-dd:HH:mm:ss"
+        }
+      }
+    }
+  },
+  "aliases":{
+    "alias1":{},
+    "alias2":{
+      "filter":{
+        "term":{
+          "user":"kimchy"
+        },
+        "routing":"kimchy"
+      },
+      "{index}-alias":{} /*{index}为占位符，会被真实的索引名取代*/
+    }
+  }
+}
+删除索引模版
+DELETE /_template/template_1,
+查询索引模版
+GET /_template/template_1
+GET /_template/temp*
+GET /_template/template_1,template_2
+
+索引模版是否存在
+HEAD _template/template_1
+
+多索引模版
+多个索引模板可能与索引匹配，在这种情况下，设置和映射都合并到索引的最终配置中。可以使用order参数控制合并的顺序，首先应用较低的顺序，并且覆盖它们的较高顺序。
+PUT /_template/template_1
+{
+    "index_patterns" : ["*"],
+    "order" : 0,
+    "settings" : {
+        "number_of_shards" : 1
+    },
+    "mappings" : {
+        "_doc" : {
+            "_source" : { "enabled" : false }
+        }
+    }
+}
+
+PUT /_template/template_2
+{
+    "index_patterns" : ["te*"],
+    "order" : 1,
+    "settings" : {
+        "number_of_shards" : 1
+    },
+    "mappings" : {
+        "_doc" : {
+            "_source" : { "enabled" : true }
+        }
+    }
+}
+
+索引统计_stats
+索引级别统计信息提供有关索引上发生的不同操作的统计信息。 API提供有关索引级别范围的统计信息（尽管大多数统计信息也可以使用节点级别范围进行检索）。
+如 GET /_statis, GET /index1,index2/_statis,会返回索引所有的统计信息，如果只想返回部分，可以在url后面指定，如get bank/_stats/docs,indexing，url后面的指定类型如下表格
+docs
+文档/已删除文档的数量（尚未合并的文档）。
+store
+索引占用大小
+indexing
+
+get
+get统计，包括缺失的文档
+search
+
+segments
+检索打开段的内存使用情况。（可选）设置include_segment_file_sizes标志，报告每个Lucene索引文件的聚合磁盘使用情况。
+completion
+
+fielddata
+
+flush
+
+merge
+
+request_cache
+
+refresh
+
+warmer
+
+translog
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+返回的统计信息在索引级别上聚合，包括主分片和总的聚合，其中primaries是仅主分片的值，total是主分片和副本分片的累积值。基要获取分片级别统计信息，请将级别参数设置为分片。请注意，当分片在群集中移动时，它们的统计信息将在其他节点上创建时清除。 另一方面，即使分片“离开”一个节点，该节点仍将保留分片所贡献的统计数据。
+
+索引段index segments    _segments
+提供构建Lucene索引（分片级别）的低级别段信息。允许用于提供有关分片和索引状态的更多信息，可能是优化信息，删除时“浪费”的数据，等等。
+GET /test1,test2/_segments
+GET /test/_segments?verbose=true  要添加可用于调试的其他信息，请使用verbose标志
+
+_recovery API
+_recovery提供对正在进行的索引分片恢复的深入了解。可以针对特定索引或群集范围报告恢复状态。
+GET index1,index2/_recovery?human
+GET /_recovery?human
+
+_shard_stores  API
+提供索引的分片副本的存储信息。 存储有关哪些节点分片副本存在的信息报告，分片副本分配的ID，每个分片副本的唯一标识符以及打开分片索引或早期引擎故障时遇到的任何异常。默认情况下，仅列出具有至少一个未分配副本的分片的存储信息（即索引状态为yellow）。 当群集运行状况为黄色时，这将列出具有至少一个未分配副本的分片的存储信息。 当群集运行状况状态为红色时，将列出未分配的主分片的存储信息。可通过status参数控制列出的分片(status=red,status=yellow,status=green)
+GET /_shard_stores
+GET /test1,test2/_shard_stores?satus=green
+
+清除索引_cache/clear
+清除缓存API允许清除与一个或多个索引关联的所有缓存或特定缓存
+POST /twitter/_cache/clear
+POST /_cache/clear
+POST /kimchy,elasticsearch/_cache/clear
+默认情况下，API将清除所有缓存。通过将query，fielddata或request url参数设置为true，可以显式清除特定的缓存。
+POST /twitter/_cache/clear?query=true      
+POST /twitter/_cache/clear?request=true    
+POST /twitter/_cache/clear?fielddata=true
+除此之外，还可以通过使用逗号分隔的应清除字段的列表指定字段url参数来清除与特定字段相关的所有缓存。请注意，提供的名称必须引用具体字段 - 不支持对象和字段别名.如
+POST /twitter/_cache/clear?fields=foo,bar
+
+刷新_flush
+flush API允许通过API刷新一个或多个索引。索引的刷新过程通过将数据刷新到索引存储并清除内部事务日志，基本上将内存从索引中释放出来。默认情况下，Elasticsearch使用内存试探法来根据需要自动触发刷新操作，以便清除内存.支持的参数
+wait_if_ongoing：如果设置为true，则刷新操作将阻塞，直到在另一个刷新操作已经执行的情况下可以执行刷新为止。默认值是false，如果另一个刷新操作已经运行，则会导致在碎片级别引发异常。
+force:是否应该强制进行刷新，即使不一定需要刷新（如果不需要对索引进行更改）。如果事务日志ID应该递增，即使没有未提交的更改，这也是有用的。（此设置可以被认为是内部设置）
+POST twitter/_flush
+POST kimchy,elasticsearch/_flush
+POST _flush
+
+同步刷新
+elasticsearch跟踪每个分片的索引活动。5分钟内没有收到任何索引操作的分片将自动标记为非活动的。这为Elasticsearch提供了一个减少分片资源的机会，并且还可以扮演了一种特殊的刷新，称为同步刷新。同步刷新执行正常的刷新，然后向所有分片添加生成的唯一标记（sync_id）。由于同步id标记是在无正进行的索引操作时添加的，因此它可以用作检查两个分片的lucene索引是否相同的快速方法。在恢复或重新启动期间通过比较快速同步id（如果存在）用于跳过过程的第一阶段和最昂贵的阶段。在这种情况下，不需要复制段文件，并且恢复的事务日志重放阶段可以立即开始。注意，由于同步id标记与刷新一起应用，所以事务日志很可能是空的，从而加速恢复。这对于具有许多从未更新或很少更新的索引（如基于时间的数据）的用例特别有用。此用例通常生成许多索引，如果没有同步的刷新标记，这些索引的恢复将花费很长时间。查看索引是否被标识，需要通过索引统计_statsAPI查看返回结果的commit部分。
+如GET twitter/_stats?filter_path=**.commit&level=shards 其中filter_path=**.commit&level 只是为了过滤返回的结果
+{
+   "indices": {
+      "twitter": {
+         "shards": {
+            "0": [
+               {
+                 "commit" : {
+                   "id" : "3M3zkw2GHMo2Y4h4/KFKCg==",
+                   "generation" : 3,
+                   "user_data" : {
+                     "translog_uuid" : "hnOG3xFcTDeoI_kvvvOdNA",
+                     "history_uuid" : "XP7KDJGiS1a2fHYiFL5TXQ",
+                     "local_checkpoint" : "-1",
+                     "translog_generation" : "2",
+                     "max_seq_no" : "-1",
+                     "sync_id" : "AVvFY-071siAOuFGEO9P", 
+                     "max_unsafe_auto_id_timestamp" : "-1"
+                   },
+                   "num_docs" : 0
+                 }
+               }
+            ],
+Synced Flush API允许管理员手动启动同步刷新。这对于计划（滚动）群集重新启动尤其有用，您可以在其中停止索引，并且不希望等待默认的5分钟，以便自动同步刷新空闲索引。虽然方便，但这个API还有一些注意事项：同步刷新是一种尽力而为的操作。任何正在进行的索引操作都会导致同步刷新在该分片上失败。这意味着某些分片可以同步刷新，而其他分片则不同步。只要再次刷新分片，就会删除sync_id标记。这是因为flush会替换存储标记的低级lucene提交点。事务日志中未提交的操作不会删除标识。在实践中，应该考虑索引上的任何索引操作，因为删除标记的刷新可以由Elasticsearch随时触发。在正在进行索引的情况下请求同步刷新是无害的。空闲的分片将成功，非空间的分片将失败。任何成功的分片都会有更快的恢复时间。
+POST _flush/synced
+POST kimchy,elasticsearch/_flush/synced
+
+
+刷新_refresh
+刷新API允许显式刷新一个或多个索引，使得自上次刷新以来执行的所有操作都可用于搜索。（近）实时功能取决于所使用的索引引擎。 例如，内部需要刷新才能调用，但默认情况下会定期调度刷新。
+POST /twitter/_refresh
+POST /kimchy,elasticsearch/_refresh
+POST /_refresh
+
+
+强制合并force Merge   /_forcemerge
+强制合并API允许通过API强制合并一个或多个索引。合并涉及Lucene索引在每个分片中保存的分段的数量。强制合并操作允许通过合并片段来减少片段的数量。此调用将阻塞，直到合并完成。如果http连接丢失，合并请求将在后台继续，并且任何新请求都将阻塞，直到前一个强制合并完成。强制合并应该只针对只读索引调用。针对读写索引运行强制合并可能导致产生非常大的段（>5Gb/段），并且合并策略永远不会考虑再次合并段，直到它主要由删除的文档组成。这会导致分片中保留非常大的段。
+POST /twitter/_forcemerge
+POST /kimchy,elasticsearch/_forcemerge
+POST /_forcemerge
+支持以下三个参数
+max_num_segments：要合并到的段数。要完全合并索引，请将其设置为1。默认设置为简单地检查合并是否需要执行，如果是，则执行它
+only_expunge_deletes：合并过程是否应仅删除带有删除文档的段。在Lucene中，文档不会从片段中删除，而是标记为已删除。在分段的合并过程中，将创建不具有这些删除的新的分段。这个标志只允许合并有删除的片段。默认为false。注意，这不会覆盖index.merge.policy.expunge_deletes_allowed阈值。
+flush：在强制合并之后是否执行刷新。默认为true。
