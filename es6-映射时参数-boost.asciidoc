@@ -1,0 +1,22 @@
+boost ：Individual fields can be boosted automatically — count more towards the relevance score — at query time, with the boost parameter as follows
+
+PUT my_index
+{
+  "mappings": {
+    "_doc": {
+      "properties": {
+        "title": {
+          "type": "text",
+          "boost": 2      Matches on the title field will have twice the weight as those on the content field, which has the default boost of 1.0
+        },
+        "content": {
+          "type": "text"
+        }
+      }
+    }
+  }
+}
+
+The boost is applied only for term queries (prefix, range and fuzzy queries are not boosted).
+index time boost is deprecated. Instead, the field mapping boost is applied at query time. For indices created before 5.0.0 the boost will still be applied at index time. 废弃原因：
+1、若不重建索引，在索引时不能改变boost的值；2、在查询时使用boost与可以达到相同的效果，且boost的值可以每次查询都改变而不需要重建索引，3、Index-time boosts are stored as part of the norm, which is only one byte. This reduces the resolution of the field length normalization factor which can lead to lower quality relevance calculations（索引时间提升被存储为范数的一部分，这只是一个字节。这降低了场长度归一化因子的分辨率，这可能导致较低的质量相关性计算）。
