@@ -1,0 +1,32 @@
+１、InetAddress类中，如果InetAddress.getByName(主机名)。那么会建立与本地DNS服务器的一连接，来查找名字和数字IP地址，如果之前已经查找过这个主机名，那么这个信息可能会在本地缓存，如果这样，就不需要再建立网络连接）。如果DNS服务器找不到这个主机名，就会抛出UnknowHostException。但如果InetAddress.getByName(IP字符串)，就不会连接DNS服务器。此时调用InetAddress.getHostName()方法，则会连接DNS去找这个IP字符串对应的主机名，如果DNS上面没有找到，则返回对应的IP字符串。
+InetAddress add = InetAddress.getByName("1.2.3.4");
+System.out.println(add.getHostName());
+打印：1.2.3.4
+
+2、InetAddress.getLocalHost()方法会尝试连接DNS来得到一个真正的主机名与IP地址，如果没有查找到，就返回回送地址１２７.０.０.１
+
+3、InetAddress.getByAddress(byte[] ip地址)或者InetAddress.getByAddress(String 主机字符串，byte[] ip地址)。这两个方法不能保证这个主机一字存在，或者主机名能正确的映射到IP地址。
+
+
+
+
+Windows下Ping IPV6  
+ping -6  fe80::c117:2a4:c392
+
+Linux下
+ping6 -i 网卡 fe80::c117:2a4:c392
+
+浏览器、CRT、FTP等访问IPV6的机器时，IP要用中括号括起来，如http://[fe80::c117:2a4:c392]:8080/gateway
+
+FTP服务器支持IPV6，
+vim /etc/vsftpd/vsftpd.conf
+#listen=YES   --支持IPV4
+listen_ipv6=YES  --支持IPV4+IPV6
+dirmessage_enable-YES
+
+servcie vsftpd start--重启FTP服务
+
+Linux下查看端口使用情况
+lsof -i:端口  （这个命令要root用户才行）
+netstat -tunlp|grep 端口  其中-tcnlp是不同的参数组合，可以通过netstat -h|grep 端口,查看支持什么组合。
+
