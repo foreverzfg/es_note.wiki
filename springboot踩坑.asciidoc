@@ -1,0 +1,79 @@
+1、在applicaton.properties中配置数据库连接信息时，不同的驱动类对应的数据库属性不一样，如
+spring.datasource.dirverClassName=net.sourceforge.jtds.jdbc.Driver时
+需要配置用户名为
+spring.datasource.username
+而如果是MySql或H2，则需要配置为
+spring.datasource.user
+
+2、在SpringBoot中使用数据库连接池时，有些连接池可能需要指定查询验证Sql，否则不能创建连接池，如durid,就需要配置spring.datasource.validateonQuery
+
+3、自定义JPA类时，实现类的必须是JPA接口名+Impl，
+public interface UserRepository extends JpaRepository<User, Long>，MyCoustomUserJPa
+
+其中接口MyCoustomUserJPa的实现类名必须是UserRepositoryImpl（说是通过设置repository-impl-postfix属性可以更改实现类的后缀，但没成功），否则Jpa找不对实现类，且UserRepositoryImpl类上也无需要添加注解
+
+public interface MyCoustomUserJPa{
+	List<User> findmyCoustomUserMethod();
+}
+
+public UserRepositoryImpl implements MyCoustomUserJPa{
+	@PersistenceContext
+	private EntityMananger entityManager
+
+public List<User> findmyCoustomUserMethod() {
+	^………………………………
+}
+}
+
+
+
+4、Idea一个Project下，多个Module存在依赖时打包问题
+在Project A下有两个Module B 与Module C，其中C引用了B的类。在对C进行打包时，报找不到对应的B。Module B的Pom.xml如下，
+<parent>
+    <artifactId>multi-parent</artifactId>
+    <groupId>com.hiram.dubbo</groupId>
+    <version>1.0-SNAPSHOT</version>
+</parent>
+<modelVersion>4.0.0</modelVersion>
+
+<artifactId>api</artifactId>
+
+对B进行打包并发布到本地仓库时，路径 是\com\hiram\dubbo\api\
+
+但打包C时，找B时却找不到
+Failed to execute goal on project provider: Could not resolve dependencies for project com.hiram.dubbo:provider:jar:1.0-SNAP
+SHOT: Failed to collect dependencies at com.hiram.dubbo:api:jar:1.0-SNAPSHOT: Failed to read artifact descriptor for com.hiram.dubbo
+:api:jar:1.0-SNAPSHOT: 
+
+这时，需要先对Project的Pom.xml文件执行mvn clean 与mvn install然后再对Module的pom.xml文件进行打包，就可以了。
+
+
+
+
+5、SpringBoot向前端返回数据时报
+com.fasterxml.jackson.databind.exc.InvalidDefinitionException: No serializer found for class org.hibernate.proxy.pojo.bytebuddy.ByteBuddyInterceptor and no properties discovered to create BeanSerializer (to avoid exception, disable SerializationFeature.FAIL_ON_EMPTY_BEANS) (through reference chain: java.util.ArrayList[0]->com.zfg.product.api.ProductCommentDto["product"]->com.zfg.product.entity.Product$HibernateProxy$NyYnnVfc["hibernateLazyInitializer"])
+报错原因：是因为在实体类中 发现有字段为null，在转化成json的时候，fasterxml.jackson将对象转换为json报错
+解成办法：在实体类上类上加上一个注解，@JsonIgnoreProperties(value = { "hibernateLazyInitializer", "handler" })即可解决此错误，
+另外若实体类不包含空字段（其实真正的实体类是空的）在使用Spring的JPA进行数据查询时，JPA的getone方法返回的对象是一个代理对象，代理对象虽然不为空，但真正的对象里面的属性值是空的，所以返回给前端时也会报上面的那个错误，因此可以使用JPA的其他方法返回结果（只要返回的不是代理对象就行）。另外若在getone方法前调用了如findById这种返回不是代理对象的方法，那么getone返回的也不是代理对象。
+
+
+6、Postgres错误方法org.postgresql.jdbc.PgConnection.createClob（）未实现
+这是JBoss社区中的一个已知错误。 这个错误出现在以前版本和Spring-Boot的新版本中 2.0.0.RC1也是如此， 解决的办法是添加属性
+spring.jpa.properties.hibernate.temp.use_jdbc_metadata_defaults= false
+
+
+7、SpringBoot2.0添加actuator后不能访问任何端点：
+因为SpringBoot2.0后为actucator默认添加了基本根路径/actuator，所以访问时要加上/actuator，这个路径是可以配置的
+management.endpoints.web.base-path=/actuator   //Web端点的基本路径,默认为/actuator
+
+另外，启动时会日志会输出显露了多少可访问的端点：
+ main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 14 endpoint(s) beneath base path '/actuator'
+有些SpringBoot2.0后版本还会向1.0版本一样，输出具体的端点，如：
+Mapped "{[/actuator/beans],methods=[GET],produces=[application/vnd.spring-boot.actuator.v2+json || application/json]}" onto public java.lang.Object org.springframework.boot.act
+
+
+
+而有些版本则不会输出。若需要显露全部的端点，则可添加配置
+management.endpoints.web.exposure.include=*
+
+
