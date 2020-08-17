@@ -1,0 +1,32 @@
+_tasks:允许检索关于当前在集群中的一个或多个节点上执行的任务的信息。
+GET _tasks                        检索当前在集群中的所有节点上运行的所有任务。
+GET _tasks?nodes=nodeId1,nodeId2           检索在节点nodeId1和nodeId2上运行的所有任务
+GET _tasks?nodes=nodeId1,nodeId2&actions=cluster:*   检索在节点nodeId1和nodeId2上运行的所有与集群相关的任务
+也可以指定taskId 查看，如
+GET _tasks/oTUltX4IQMOUUVeiohTt8A—124  若指定的taskId 不存在，则返回404
+也可以查看指定taskId的所有子任务，需要parent_task_id参数，如
+GET _tasks?parent_task_id=oTUltX4IQMOUUVeiohTt8A:123
+
+还可以使用详细的请求参数来获取有关正在运行的任务的更多信息。这对于区分一个任务和另一个任务很有用，但执行起来成本更高。例如，
+GET _tasks?actions=*search&detailed
+
+任务API还可以用于等待特定任务的完成。以下调用将阻塞10秒或直到ID为otultx4iqmouveioht8a:12345的任务完成。
+GET _tasks/oTUltX4IQMOUUVeiohTt8A:12345?wait_for_completion=true&timeout=10s
+还可以等待所有任务完成某些操作类型。此命令将等待所有重新索引任务完成：
+GET _tasks?actions=*reindex&wait_for_completion=true&timeout=10s
+Tasks 也可以使用_cat命令列出，该命令接受与标准tasks命令相同的参数。
+GET _cat/tasks
+GET _cat/tasks?detailed
+
+取消任务
+如果长时间运行的任务支持取消，那么可以使用取消任务API取消它。以下示例取消任务oTUltX4IQMOUUVeiohT8A:12345
+POST _tasks/oTUltX4IQMOUUVeiohTt8A:12345/_cancel
+任务取消命令支持与_tasks命令相同的任务选择参数，因此可以同时取消多个任务。例如，以下命令将取消节点nodeid1和nodeid2上运行的所有reindex任务。
+POST _tasks/_cancel?nodes=nodeId1,nodeId2&actions=*reindex
+
+任务分组
+由_task api命令返回的任务列表可以按节点（默认）分组，也可以使用group_by参数按父任务分组。以下命令将分组更改为父任务：
+GET _tasks?group_by=parents
+也可以取消任务分组，将group_by的值设置为none。如：
+GET _tasks?group_by=none
+
