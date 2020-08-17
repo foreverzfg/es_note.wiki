@@ -1,0 +1,243 @@
+1迁移升级
+从远程地址迁移升级
+1、先建一个新的集群（可以先只有一个节点，迁移后再加节点）
+2、在新集群的elasticsearch.yml中添加配置 reindex.remote.whitelist: oldhost:9200 远程集群的地址，这要新集群就可以访问老集群了
+3、迁移远程老集群中的每个索引
+	a、创建一个新的索引，索引创建时设置refresh_interval= -1 and set number_of_replicas =0， 可以加快迁移速度
+     b、重索引数据到新的集群， 如
+POST _reindex
+{
+{
+ 
+"conflicts": "proceed"
+  "source": {
+ 
+    "remote": {
+ 
+      "host": "http://oldhost:9200",
+ 
+      "username": "user",
+ 
+      "password": "pass"
+ ，
+      "socket_timeout": "1m",
+  默认为30S
+      "connect_timeout": "10s"  默认为30S
+    },
+ 
+    "index": "source",
+   远程老的索引名
+    "query": {
+ 
+      "match": {
+ 
+        "test": "data"
+  只迁移符合查询条件的文档
+      }
+ 
+    }
+ 
+  },
+ 
+  "dest": {
+ 
+    "index": "dest"，
+   新索引名
+"version_type": "internal"         或者不出现version_type属性，那么就直接会覆盖相同的文档，若设置成external，则会保存源索引中的版本、创建丢失的任                                    何文档，以及更新目标索引中具有比源索引中更旧版本的任何文档 
+"op_type": "create"           则只会将源索引中比新索引中多的文档添加进新索引，存在的文档就会导致版本冲突，默认的冲突处理就是直接退出了，可以在请求消息体的最处层添加"conflicts": "proceed"，表示冲突时继续执行
+  }
+}
+}
+
+如果POST _reindex
+？wait_for_completion=false,那么执行后会立即返回一个task_id,可通过GET _tasks/TASK_ID查看重索引的状态
+	c、 当重索引结束后，修改该索引的设置refresh_interval and number_of_replicas to the desired values
+
+
+
+
+POST _reindex
+{
+{
+ 
+   "size": 1000,              只导入按时间排序的1000个文档中指定的字段
+  "source": {
+ 
+    "index": ["twitter", "blog"],
+   从多个索引多个类型中重索引
+    "type": ["_doc", "post"]
+,
+    "sort": { "date": "desc" },
+   "_source": ["user", "_doc"] ，   指定字段
+   "size": 100      批处理数量，一次100条
+  },
+ 
+  "dest": {
+ 
+    "index": "all_together",
+ 
+    "type": "_doc"
+ ，
+"routing": "=cat" 指定路由
+  }
+}
+}
+
+
+与_update_by_query一样，重索引时可以可以使用脚本更改新索引的数据，如：
+POST _reindex
+{
+{
+ 
+  "source": {
+ 
+    "index": "twitter"
+ 
+  },
+ 
+  "dest": {
+ 
+    "index": "new_twitter",
+ 
+    "version_type": "external"
+ 
+  },
+ 
+  "script": {
+ 
+    "source": "if (ctx._source.foo == 'bar') {ctx._version++; ctx._source.remove('foo')}"
+  }
+}
+}
+将删除新索引中foo字段值为bar的文档，
+
+重索引的Url中也支持refresh, wait_for_completion, wait_for_active_shards, timeout, scroll and requests_per_second这些参数
+refresh：将导致所有请求写入的索引被刷新，这与索引时的refresh不一样（只刷新被写入数据的分片），同时与不支持wait_for.
+wait_for_completion:当设置为false时，ElastichSearch会做一些预检查然后返回一个taskid，这个taskid可用于TaskAPI,来取消或者查看状态，同时ElastichSearch也会.tasks/task/下创建一个文档，当任务结束时，应该删除这个文档以回收空间
+wait_for_active_shards ：当活动的副本分片个数达到指定的个数时才执行重索引。
+timeout ：控制每个写入请求等待不可用分片变成可用时的等待时间
+scroll ：由于_reindex
+使用滚动搜索，scroll用于控制它保持“搜索上下文”活动多长时间，默认为5分钟
+
+
+
+通过TAsk API获取_reindex
+信息
+GET _tasks?detailed=true&actions=*reindex，返回结果如下
+{
+ 
+  "nodes" : {
+ 
+    "r1A2WoRbTwKZ516z6NEs5A" : {
+ 
+      "name" : "r1A2WoR",
+ 
+      "transport_address" : "127.0.0.1:9300",
+ 
+      "host" : "127.0.0.1",
+ 
+      "ip" : "127.0.0.1:9300",
+ 
+      "attributes" : {
+ 
+        "testattr" : "test",
+ 
+        "portsfile" : "true"
+ 
+      },
+ 
+      "tasks" : {
+ 
+        "r1A2WoRbTwKZ516z6NEs5A:36619" : {
+ 
+          "node" : "r1A2WoRbTwKZ516z6NEs5A",
+ 
+          "id" : 36619,
+ 
+          "type" : "transport",
+ 
+          "action" : "indices:data/write/reindex",
+ 
+          "status" : {    
+            "total" : 6154,
+ 
+            "updated" : 3500,
+ 
+            "created" : 0,
+ 
+            "deleted" : 0,
+ 
+            "batches" : 4,
+ 
+            "version_conflicts" : 0,
+ 
+            "noops" : 0,
+ 
+            "retries": {
+ 
+              "bulk": 0,
+ 
+              "search": 0
+ 
+            },
+ 
+            "throttled_millis": 0,
+ 
+            "requests_per_second": -1,
+ 
+            "throttled_until_millis": 0
+ 
+          },
+ 
+          "description" : "",
+ 
+          "start_time_in_millis": 1535149899665,
+ 
+          "running_time_in_nanos": 5926916792,
+ 
+          "cancellable": true,
+ 
+          "headers": {}
+ 
+        }
+ 
+      }
+ 
+    }
+ 
+  }
+}
+}
+
+具体任务信息
+GET /_tasks/r1A2WoRbTwKZ516z6NEs5A:36619
+取消任务
+POST _tasks/r1A2WoRbTwKZ516z6NEs5A:36619/_cancel
+
+
+将所有以metricbeat-开始的索引导入到metricbeat开始的索引，并且索引名最后加了字符串-1，如metricbeat-2016.05.31变成了metricbeat-2016.05.31-1
+POST _reindex
+{
+{
+ 
+  "source": {
+ 
+    "index": "metricbeat-*"
+ 
+  },
+ 
+  "dest": {
+ 
+    "index": "metricbeat"
+ 
+  },
+ 
+  "script": {
+ 
+    "lang": "painless",
+ 
+    "source": "ctx._index = 'metricbeat-' + (ctx._index.substring('metricbeat-'.length(), ctx._index.length())) + '-1'"
+ 
+  }
+}
+}
